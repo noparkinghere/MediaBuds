@@ -1,0 +1,296 @@
+const { app, BrowserWindow, dialog, ipcMain, protocol } = require('electron');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { Readable } = require('node:stream');
+const { MediaStore } = require('./store');
+const { collectMedia } = require('./folder');
+const { mediaPathsFromArgs } = require('./external-open');
+const { runExternalOpenSmoke } = require('./smoke-file-open');
+const { rangeFor } = require('@mediabuds/core');
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'mediabuds', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
+let store;
+let mainWindow;
+const pendingOpenPaths = new Set();
+const externalOpenSmoke = process.argv.includes('--smoke-open');
+if (process.env.MEDIABUDS_SMOKE_OPEN_DATA) app.setPath('userData', process.env.MEDIABUDS_SMOKE_OPEN_DATA);
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+if (!hasSingleInstanceLock) app.quit();
+else {
+  for (const source of mediaPathsFromArgs(process.argv.slice(1))) pendingOpenPaths.add(source);
+  app.on('second-instance', (_event, commandLine) => {
+    for (const source of mediaPathsFromArgs(commandLine.slice(1))) pendingOpenPaths.add(source);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+      mainWindow.webContents.send('mediabuds:external-open');
+    }
+  });
+}
+const uiSmoke = process.argv.includes('--smoke-ui');
+let smokeDataDir;
+let smokeMediaDir;
+if (uiSmoke) {
+  smokeDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mediabuds-ui-'));
+  app.setPath('userData', smokeDataDir);
+}
+function handle(method, operation) {
+  ipcMain.handle(`mediabuds:${method}`, async (_event, ...args) => {
+    try { return await operation(...args); }
+    catch (error) { return { __error: error.message || String(error) }; }
+  });
+}
+function createWindow() {
+  const smoke = process.argv.includes('--smoke-test') || uiSmoke || externalOpenSmoke;
+  const window = new BrowserWindow({
+    show: !smoke, width: 1240, height: 800, minWidth: 320, minHeight: 300,
+    backgroundColor: '#101318', title: 'MediaBuds', icon: path.join(__dirname, '..', 'assets', 'app.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+  });
+  mainWindow = window;
+  window.on('closed', () => { if (mainWindow === window) mainWindow = null; });
+  window.setMenuBarVisibility(false);
+  window.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-navigate', (event) => event.preventDefault());
+  if (externalOpenSmoke) window.webContents.once('did-finish-load', () => {
+    runExternalOpenSmoke({ app, window, firstPath: mediaPathsFromArgs(process.argv.slice(1))[0] })
+      .then(() => { console.log('系统文件打开检查通过：首次启动、已有实例再次打开'); app.exit(0); })
+      .catch((error) => { console.error(error); app.exit(1); });
+  });
+  if (uiSmoke) window.webContents.once('did-finish-load', async () => {
+    try {
+      const result = await window.webContents.executeJavaScript(`(async () => {
+        const pause = () => new Promise(resolve => setTimeout(resolve, 80));
+        await pause();
+        const pane = document.querySelector('.library-pane').getBoundingClientRect();
+        const media = document.querySelector('#media-list').getBoundingClientRect();
+        const imports = document.querySelector('.import-actions').getBoundingClientRect();
+        if (media.height < 350 || Math.abs(imports.bottom - pane.bottom) > 2) throw new Error('侧栏媒体区域或底部导入按钮布局错误');
+        document.querySelector('#toggle-playlists').click();
+        if (document.querySelector('#toggle-playlists').getAttribute('aria-expanded') !== 'true' ||
+            document.querySelector('#playlist-list').getBoundingClientRect().height < 70) throw new Error('播放列表展开失败');
+        const chip = [...document.querySelectorAll('.playlist-chip')].find(item => item.textContent.includes('Smoke'));
+        if (!chip) throw new Error('播放列表未加载');
+        chip.click();
+        if (document.querySelectorAll('.tree-item').length !== 3) throw new Error('目录树项目数量错误');
+        const folders = [...document.querySelectorAll('.tree-folder > summary')].map(item => item.textContent);
+        if (folders.join('/') !== '第一季/空目录') throw new Error('子目录树错误: ' + folders.join('/'));
+        if (!document.querySelector('#folder-tree > .tree-item')?.textContent.includes('trailer')) throw new Error('根目录文件没有排在文件夹前');
+        if (!document.querySelector('.tree-folder > .tree-item')?.textContent.includes('episode2')) throw new Error('子目录文件没有排在目录前');
+        document.querySelector('.tree-item').click();
+        await pause();
+        if (!document.querySelector('#audio').paused) throw new Error('单击播放列表条目后意外自动播放');
+        document.querySelector('.tree-item').click();
+        await pause();
+        if (document.querySelector('#audio').paused) throw new Error('双击播放列表条目后没有播放');
+        document.querySelector('#close-current').click();
+        const lists = await window.mediaBuds.getPlaylists();
+        if (lists.find(item => item.name === 'Smoke')?.mediaIds.length !== 3) throw new Error('关闭播放错误地移除了条目');
+        if (document.querySelectorAll('.media-item').length !== 3) throw new Error('媒体列表被改变');
+        const context = (element) => element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 80, clientY: 80 }));
+        const menu = (label) => {
+          const option = [...document.querySelectorAll('#item-menu button')].find(item => item.textContent.includes(label));
+          if (!option) throw new Error('菜单缺少 ' + label);
+          option.click();
+        };
+        const submitName = async (name) => {
+          await pause();
+          document.querySelector('#dialog-input').value = name;
+          document.querySelector('#app-dialog').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+          await pause();
+        };
+        context(document.querySelector('#folder-tree > .tree-item'));
+        menu('重命名文件');
+        await submitName('预告片');
+        if (!document.querySelector('#folder-tree > .tree-item')?.textContent.includes('预告片')) throw new Error('文件重命名失败');
+        if (document.querySelector('.media-item')?.textContent.includes('预告片')) throw new Error('文件重命名影响媒体列表');
+        context(document.querySelector('.playlist-chip.active'));
+        menu('重命名播放列表');
+        await submitName('已重命名');
+        if (!(await window.mediaBuds.getPlaylists()).some(item => item.name === '已重命名')) throw new Error('播放列表重命名失败');
+        context(document.querySelector('.tree-folder > summary'));
+        menu('重命名目录');
+        await submitName('第 1 季');
+        if (!document.querySelector('.tree-folder > summary')?.textContent.includes('第 1 季')) throw new Error('目录重命名失败');
+        context(document.querySelector('.playlist-chip.active'));
+        menu('保存为播放列表文件');
+        await pause();
+        document.querySelector('#import-list').click();
+        await pause();
+        const imported = (await window.mediaBuds.getPlaylists()).find(item => item.name === '已重命名 (2)');
+        if (!imported || !imported.folders.includes('第 1 季/空目录') ||
+            !Object.values(imported.names).includes('预告片')) throw new Error('播放列表文件往返丢失结构或名称');
+        context(document.querySelector('.playlist-chip.active'));
+        menu('移除播放列表');
+        await pause();
+        document.querySelector('#app-dialog').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await pause();
+        if ((await window.mediaBuds.getPlaylists()).some(item => item.name === '已重命名 (2)')) throw new Error('右键移除播放列表失败');
+        [...document.querySelectorAll('.playlist-chip')].find(item => item.title === '已重命名')?.click();
+        context(document.querySelector('#folder-tree > .tree-item'));
+        menu('从当前播放列表移除');
+        await pause();
+        if (document.querySelectorAll('.tree-item').length !== 2 || document.querySelectorAll('.media-item').length !== 3) throw new Error('右键移除文件影响媒体列表');
+        context(document.querySelector('.tree-folder > summary'));
+        menu('从当前播放列表移除目录');
+        await pause();
+        document.querySelector('#app-dialog').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await pause();
+        if (document.querySelectorAll('.tree-item').length !== 0 || document.querySelectorAll('.media-item').length !== 3) throw new Error('右键移除目录范围错误');
+        const waitForList = async (name) => {
+          for (let i = 0; i < 20; i++) {
+            const list = (await window.mediaBuds.getPlaylists()).find(item => item.name === name);
+            if (list) return list;
+            await pause();
+          }
+          throw new Error('导入文件夹未创建 ' + name);
+        };
+        document.querySelector('#import-folder').click();
+        const firstFolder = await waitForList('当前播放列表');
+        if (!firstFolder.folders.includes('第一季/空目录') || !Object.values(firstFolder.paths).includes('')) throw new Error('导入文件夹目录结构错误');
+        document.querySelector('#import-folder').click();
+        await waitForList('当前播放列表 2');
+        document.querySelector('#clear-playlists').click();
+        await pause();
+        document.querySelector('#app-dialog').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await pause();
+        const remaining = await window.mediaBuds.getPlaylists();
+        if (remaining.length !== 1 || remaining[0].id !== 'favorites' || remaining[0].mediaIds.length) throw new Error('清空全部播放列表失败');
+        return true;
+      })()`);
+      if (!result) throw new Error('界面交互检查失败');
+      console.log('关闭播放、目录排序、逐级右键操作、列表文件往返、重复导入文件夹和清空检查通过');
+      app.exit(0);
+    } catch (error) { console.error(error); app.exit(1); }
+  });
+  if (process.argv.includes('--smoke-test')) window.webContents.once('did-finish-load', async () => {
+    try {
+      const ready = await window.webContents.executeJavaScript('window.mediaBuds.list().then(items => Array.isArray(items) && Boolean(document.querySelector("#media-list")))');
+      if (!ready) throw new Error('共享界面或媒体库桥接不可用');
+      window.setSize(390, 780);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      if (!await window.webContents.executeJavaScript('document.body.classList.contains("layout-mobile")')) throw new Error('竖屏布局未激活');
+      window.setSize(1200, 320);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      if (!await window.webContents.executeJavaScript('document.body.classList.contains("layout-desktop")')) throw new Error('横屏布局未激活');
+      const diagnosis = await window.webContents.executeJavaScript(`(async () => {
+        const items = await window.mediaBuds.list();
+        const sample = items.find(item => item.kind === 'video' && item.name.toLowerCase().endsWith('.mp4'));
+        if (!sample) return { empty: true };
+        const video = document.querySelector('#video');
+        const url = await window.mediaBuds.mediaUrl(sample.id);
+        video.src = url;
+        await new Promise(resolve => { video.addEventListener('loadedmetadata', resolve, { once:true }); video.addEventListener('error', resolve, { once:true }); setTimeout(resolve, 5000); });
+        return { state: video.readyState, error: video.error?.code };
+      })()`);
+      if (!diagnosis.empty && diagnosis.state < 1) throw new Error(`MP4 无法加载：${JSON.stringify(diagnosis)}`);
+      console.log('共享界面、桥接、横竖屏布局检查通过');
+      app.exit(0);
+    } catch (error) { console.error(error); app.exit(1); }
+  });
+}
+if (hasSingleInstanceLock) app.whenReady().then(() => {
+  if (process.platform === 'win32') app.setAppUserModelId('com.mediabuds.desktop');
+  store = new MediaStore(path.join(app.getPath('userData'), 'library'));
+  if (uiSmoke) {
+    smokeMediaDir = path.join(smokeDataDir, 'samples');
+    fs.mkdirSync(path.join(smokeMediaDir, '第一季', '空目录'), { recursive: true });
+    const samples = ['episode10.wav', 'episode2.wav', 'trailer.wav'].map((name) => {
+      const folderPath = name === 'trailer.wav' ? '' : '第一季';
+      const source = path.join(smokeMediaDir, folderPath, name);
+      const wav = Buffer.alloc(16044);
+      wav.write('RIFF', 0); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8);
+      wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+      wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16000, 28);
+      wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(wav.length - 44, 40);
+      fs.writeFileSync(source, wav);
+      return { source, folderPath };
+    });
+    const added = store.import(samples);
+    store.savePlaylists([{ id: 'smoke-list', name: 'Smoke', mediaIds: added.map((item) => item.id),
+      paths: Object.fromEntries(added.map((item) => [item.id, item.folderPath])),
+      names: {}, folders: ['第一季', '第一季/空目录'], treeVersion: 2 }]);
+  }
+  protocol.handle('mediabuds', async (request) => {
+    const url = new URL(request.url);
+    if (url.hostname !== 'media' || request.method !== 'GET') return new Response('Not found', { status: 404 });
+    const source = store.pathFor(decodeURIComponent(url.pathname.slice(1)));
+    if (!source) return new Response('Not found', { status: 404 });
+    try {
+      const stat = fs.statSync(source);
+      if (!stat.isFile()) return new Response('Not found', { status: 404 });
+      const range = rangeFor(request.headers.get('range'), stat.size, stat.size || 1);
+      if (!range) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${stat.size}` } });
+      const item = store.items.find((entry) => entry.source === source);
+      const extension = path.extname(source).slice(1).toLowerCase();
+      const mime = item.kind === 'audio' ? ({ mp3:'audio/mpeg', m4a:'audio/mp4', aac:'audio/aac', wav:'audio/wav', flac:'audio/flac', ogg:'audio/ogg', opus:'audio/ogg', wma:'audio/x-ms-wma', aiff:'audio/aiff' }[extension] || 'application/octet-stream') : ({ mp4:'video/mp4', m4v:'video/mp4', mov:'video/quicktime', webm:'video/webm', mkv:'video/x-matroska', avi:'video/x-msvideo', wmv:'video/x-ms-wmv', flv:'video/x-flv', mpeg:'video/mpeg', mpg:'video/mpeg', '3gp':'video/3gpp' }[extension] || 'application/octet-stream');
+      const headers = { 'Content-Type': mime, 'Accept-Ranges': 'bytes', 'Content-Length': String(range.end - range.start + 1), 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' };
+      if (range.partial) headers['Content-Range'] = `bytes ${range.start}-${range.end}/${stat.size}`;
+      const body = stat.size ? Readable.toWeb(fs.createReadStream(source, { start: range.start, end: range.end })) : null;
+      return new Response(body, { status: range.partial ? 206 : 200, headers });
+    } catch (_) { return new Response('Not found', { status: 404 }); }
+  });
+  handle('list', () => store.list());
+  handle('takePendingOpen', () => {
+    const sources = [...pendingOpenPaths];
+    pendingOpenPaths.clear();
+    return store.import(sources);
+  });
+  handle('importFiles', async () => {
+    const result = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'], filters: [{ name: '音频和视频', extensions: ['mp3','m4a','aac','wav','flac','ogg','opus','wma','aiff','mp4','m4v','mov','webm','mkv','avi','wmv','flv','mpeg','mpg','3gp'] }] });
+    return result.canceled ? [] : store.import(result.filePaths);
+  });
+  handle('importFolder', async () => {
+    if (uiSmoke) {
+      const collected = collectMedia(smokeMediaDir);
+      return { items: store.import(collected.entries), folders: collected.folders, selected: true };
+    }
+    const result = await dialog.showOpenDialog({ properties: ['openDirectory'] });
+    if (result.canceled) return { items: [], folders: [], selected: false };
+    const collected = collectMedia(result.filePaths[0]);
+    return { items: store.import(collected.entries), folders: collected.folders, selected: true };
+  });
+  handle('getPlaylists', () => store.getPlaylists());
+  handle('savePlaylists', (value) => store.savePlaylists(value));
+  handle('remove', (id) => store.remove(id));
+  handle('mediaUrl', (id) => {
+    if (!store.pathFor(id)) throw new Error('文件不存在');
+    return `mediabuds://media/${encodeURIComponent(id)}`;
+  });
+  handle('exportPlaylistFile', async (value) => {
+    if (!value || value.format !== 'MediaBudsPlaylist' || value.version !== 1 || !Array.isArray(value.items) || value.items.length > 10000) throw new Error('播放列表数据无效');
+    if (uiSmoke) {
+      fs.writeFileSync(path.join(smokeDataDir, 'playlist.mbplaylist'), JSON.stringify(value), 'utf8');
+      return true;
+    }
+    const name = String(value.name || '播放列表').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60);
+    const result = await dialog.showSaveDialog({ defaultPath: `${name}.mbplaylist`, filters: [{ name: 'MediaBuds 播放列表', extensions: ['mbplaylist'] }] });
+    if (result.canceled || !result.filePath) return false;
+    fs.writeFileSync(result.filePath, JSON.stringify(value, null, 2), 'utf8');
+    return true;
+  });
+  handle('importPlaylistFile', async () => {
+    if (uiSmoke) return JSON.parse(fs.readFileSync(path.join(smokeDataDir, 'playlist.mbplaylist'), 'utf8'));
+    const result = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'MediaBuds 播放列表', extensions: ['mbplaylist', 'json'] }] });
+    if (result.canceled || !result.filePaths.length) return null;
+    if (fs.statSync(result.filePaths[0]).size > 4 * 1024 * 1024) throw new Error('播放列表文件过大');
+    return JSON.parse(fs.readFileSync(result.filePaths[0], 'utf8'));
+  });
+  createWindow();
+});
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+app.on('quit', () => {
+  if (smokeDataDir) {
+    const cleanup = `const fs=require('node:fs');let attempts=0;function run(){try{fs.rmSync(process.argv[1],{recursive:true,force:true});}catch(error){if(++attempts<30)setTimeout(run,100);}}setTimeout(run,100);`;
+    const child = spawn(process.execPath, ['-e', cleanup, smokeDataDir], {
+      detached: true, stdio: 'ignore', windowsHide: true,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
+    });
+    child.unref();
+  }
+});

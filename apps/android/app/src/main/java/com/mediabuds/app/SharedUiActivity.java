@@ -1,0 +1,403 @@
+package com.mediabuds.app;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.content.res.Configuration;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.OpenableColumns;
+import android.provider.DocumentsContract;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.io.FilterInputStream;
+import java.util.Locale;
+import java.util.UUID;
+
+public final class SharedUiActivity extends Activity {
+    private static final int PICK_MEDIA = 41;
+    private static final int PICK_FOLDER = 42;
+    private static final int EXPORT_PLAYLIST = 43;
+    private static final int IMPORT_PLAYLIST = 44;
+    private WebView webView;
+    private JSONArray items;
+    private JSONArray playlists;
+    private int pendingImportId;
+    private int pendingPlaylistId;
+    private String pendingPlaylistPayload;
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        try { items = new JSONArray(getPreferences(MODE_PRIVATE).getString("library", "[]")); }
+        catch (Exception ignored) { items = new JSONArray(); }
+        try { playlists = new JSONArray(getPreferences(MODE_PRIVATE).getString("playlists", "[]")); }
+        catch (Exception ignored) { playlists = new JSONArray(); }
+        webView = new WebView(this);
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setDomStorageEnabled(false);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        webView.setWebChromeClient(new WebChromeClient());
+        webView.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return !request.getUrl().toString().startsWith("file:///android_asset/ui/");
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri url = request.getUrl();
+                if (!"https".equals(url.getScheme()) || !"mediabuds.local".equals(url.getHost())) return null;
+                String range = null;
+                for (java.util.Map.Entry<String, String> header : request.getRequestHeaders().entrySet()) {
+                    if ("range".equalsIgnoreCase(header.getKey())) { range = header.getValue(); break; }
+                }
+                return serveMedia(url, range);
+            }
+        });
+        webView.addJavascriptInterface(new Bridge(), "MediaBudsNative");
+        setContentView(webView);
+        webView.loadUrl("file:///android_asset/ui/index.html");
+    }
+
+    private JSONObject find(String id) {
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item != null && id.equals(item.optString("id"))) return item;
+        }
+        return null;
+    }
+    private void save() { getPreferences(MODE_PRIVATE).edit().putString("library", items.toString()).apply(); }
+    private void reply(int id, Object result, Exception error) {
+        String value = result == null ? "null" : result instanceof String ? JSONObject.quote((String) result) : result.toString();
+        String failure = error == null ? "null" : JSONObject.quote(error.getMessage() == null ? error.toString() : error.getMessage());
+        webView.evaluateJavascript("window.__mediaBudsResolve(" + id + "," + value + "," + failure + ")", null);
+    }
+    private final class Bridge {
+        @JavascriptInterface public void invoke(String message) {
+            runOnUiThread(() -> {
+                int id = 0;
+                try {
+                    JSONObject request = new JSONObject(message);
+                    id = request.getInt("id");
+                    JSONArray args = request.getJSONArray("args");
+                    switch (request.getString("method")) {
+                        case "list": {
+                            JSONArray publicItems = new JSONArray();
+                            for (int i = 0; i < items.length(); i++) publicItems.put(publicItem(items.getJSONObject(i)));
+                            reply(id, publicItems, null);
+                            break;
+                        }
+                        case "importFiles": {
+                            pendingImportId = id;
+                            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                            intent.addCategory(Intent.CATEGORY_OPENABLE);
+                            intent.setType("*/*");
+                            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*", "video/*", "application/ogg", "application/x-matroska"});
+                            intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                            startActivityForResult(intent, PICK_MEDIA);
+                            break;
+                        }
+                        case "importFolder": {
+                            pendingImportId = id;
+                            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+                            startActivityForResult(intent, PICK_FOLDER);
+                            break;
+                        }
+                        case "getPlaylists": reply(id, playlists, null); break;
+                        case "savePlaylists": {
+                            JSONArray incoming = args.getJSONArray(0);
+                            if (incoming.length() > 200) throw new IllegalArgumentException("播放列表过多");
+                            JSONArray clean = new JSONArray();
+                            for (int n = 0; n < incoming.length(); n++) {
+                                JSONObject list = incoming.getJSONObject(n);
+                                JSONArray ids = list.optJSONArray("mediaIds");
+                                JSONArray valid = new JSONArray();
+                                JSONObject incomingPaths = list.optJSONObject("paths");
+                                JSONObject incomingNames = list.optJSONObject("names");
+                                JSONObject paths = new JSONObject();
+                                JSONObject names = new JSONObject();
+                                if (ids != null) for (int m = 0; m < ids.length(); m++) {
+                                    String mediaId = ids.optString(m);
+                                    if (find(mediaId) != null) {
+                                        valid.put(mediaId);
+                                        if (incomingPaths != null) paths.put(mediaId, incomingPaths.optString(mediaId, "").substring(0,
+                                                Math.min(1000, incomingPaths.optString(mediaId, "").length())));
+                                        if (incomingNames != null && incomingNames.has(mediaId)) {
+                                            String displayName = incomingNames.optString(mediaId, "");
+                                            names.put(mediaId, displayName.substring(0, Math.min(240, displayName.length())));
+                                        }
+                                    }
+                                }
+                                JSONArray folders = new JSONArray();
+                                JSONArray requestedFolders = list.optJSONArray("folders");
+                                if (requestedFolders != null) for (int m = 0; m < requestedFolders.length(); m++) {
+                                    String folder = requestedFolders.optString(m, "");
+                                    if (!folder.isEmpty()) folders.put(folder.substring(0, Math.min(1000, folder.length())));
+                                }
+                                clean.put(new JSONObject().put("id", list.getString("id")).put("name", list.getString("name"))
+                                        .put("mediaIds", valid).put("paths", paths).put("names", names).put("folders", folders)
+                                        .put("treeVersion", list.optInt("treeVersion", 1)));
+                            }
+                            playlists = clean;
+                            getPreferences(MODE_PRIVATE).edit().putString("playlists", playlists.toString()).apply();
+                            reply(id, playlists, null); break;
+                        }
+                        case "remove": {
+                            String key = args.getString(0);
+                            JSONArray kept = new JSONArray();
+                            boolean removed = false;
+                            for (int i = 0; i < items.length(); i++) {
+                                JSONObject item = items.getJSONObject(i);
+                                if (key.equals(item.optString("id"))) removed = true; else kept.put(item);
+                            }
+                            items = kept; save(); cleanPlaylists(); reply(id, removed, null); break;
+                        }
+                        case "mediaUrl": {
+                            String key = args.getString(0);
+                            if (find(key) == null) throw new IllegalArgumentException("文件不存在");
+                            reply(id, "https://mediabuds.local/media/" + key, null);
+                            break;
+                        }
+                        case "exportPlaylistFile": {
+                            JSONObject value = args.getJSONObject(0);
+                            if (!"MediaBudsPlaylist".equals(value.optString("format")) || value.optInt("version") != 1 || value.toString().length() > 4 * 1024 * 1024) throw new IllegalArgumentException("播放列表数据无效");
+                            pendingPlaylistId = id;
+                            pendingPlaylistPayload = value.toString();
+                            String name = value.optString("name", "播放列表").replaceAll("[\\\\/:*?\"<>|]", "_");
+                            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                            intent.addCategory(Intent.CATEGORY_OPENABLE);
+                            intent.setType("application/json");
+                            intent.putExtra(Intent.EXTRA_TITLE, name + ".mbplaylist");
+                            startActivityForResult(intent, EXPORT_PLAYLIST);
+                            break;
+                        }
+                        case "importPlaylistFile": {
+                            pendingPlaylistId = id;
+                            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                            intent.addCategory(Intent.CATEGORY_OPENABLE);
+                            intent.setType("*/*");
+                            startActivityForResult(intent, IMPORT_PLAYLIST);
+                            break;
+                        }
+                        default: throw new IllegalArgumentException("未知接口");
+                    }
+                } catch (Exception error) { reply(id, null, error); }
+            });
+        }
+    }
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == EXPORT_PLAYLIST || requestCode == IMPORT_PLAYLIST) {
+            try {
+                if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+                    reply(pendingPlaylistId, requestCode == EXPORT_PLAYLIST ? false : null, null);
+                } else if (requestCode == EXPORT_PLAYLIST) {
+                    try (java.io.OutputStream output = getContentResolver().openOutputStream(data.getData(), "w")) {
+                        if (output == null) throw new IllegalStateException("无法写入播放列表文件");
+                        output.write(pendingPlaylistPayload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    }
+                    reply(pendingPlaylistId, true, null);
+                } else {
+                    try (InputStream input = getContentResolver().openInputStream(data.getData())) {
+                        if (input == null) throw new IllegalStateException("无法读取播放列表文件");
+                        java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+                        byte[] chunk = new byte[8192];
+                        int count;
+                        while ((count = input.read(chunk)) >= 0) {
+                            if (output.size() + count > 4 * 1024 * 1024) throw new IllegalArgumentException("播放列表文件过大");
+                            output.write(chunk, 0, count);
+                        }
+                        reply(pendingPlaylistId, new JSONObject(output.toString("UTF-8")), null);
+                    }
+                }
+            } catch (Exception error) { reply(pendingPlaylistId, null, error); }
+            finally { pendingPlaylistPayload = null; }
+            return;
+        }
+        if (requestCode != PICK_MEDIA && requestCode != PICK_FOLDER) return;
+        JSONArray added = new JSONArray();
+        JSONArray folders = new JSONArray();
+        try {
+            if (resultCode == RESULT_OK && data != null) {
+                if (requestCode == PICK_FOLDER && data.getData() != null) {
+                    Uri tree = data.getData();
+                    getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    String rootId = DocumentsContract.getTreeDocumentId(tree);
+                    collectFolder(tree, rootId, "", added, folders);
+                } else if (data.getClipData() != null) {
+                    for (int i = 0; i < data.getClipData().getItemCount(); i++) addUri(data.getClipData().getItemAt(i).getUri(), added);
+                } else if (data.getData() != null) addUri(data.getData(), added);
+            }
+            if (added.length() > 0) save();
+            reply(pendingImportId, requestCode == PICK_FOLDER
+                    ? new JSONObject().put("items", added).put("folders", folders)
+                        .put("selected", resultCode == RESULT_OK && data != null && data.getData() != null) : added, null);
+        } catch (Exception error) { reply(pendingImportId, null, error); }
+    }
+    private void cleanPlaylists() throws Exception {
+        JSONArray clean = new JSONArray();
+        for (int i = 0; i < playlists.length(); i++) {
+            JSONObject list = playlists.getJSONObject(i);
+            JSONArray ids = list.optJSONArray("mediaIds");
+            JSONArray valid = new JSONArray();
+            JSONObject oldPaths = list.optJSONObject("paths");
+            JSONObject oldNames = list.optJSONObject("names");
+            JSONObject paths = new JSONObject();
+            JSONObject names = new JSONObject();
+            if (ids != null) for (int j = 0; j < ids.length(); j++) if (find(ids.optString(j)) != null) {
+                String mediaId = ids.optString(j);
+                valid.put(mediaId);
+                if (oldPaths != null && oldPaths.has(mediaId)) paths.put(mediaId, oldPaths.optString(mediaId, ""));
+                if (oldNames != null && oldNames.has(mediaId)) names.put(mediaId, oldNames.optString(mediaId, ""));
+            }
+            list.put("mediaIds", valid);
+            list.put("paths", paths);
+            list.put("names", names);
+            clean.put(list);
+        }
+        playlists = clean;
+        getPreferences(MODE_PRIVATE).edit().putString("playlists", playlists.toString()).apply();
+    }
+    private void collectFolder(Uri tree, String documentId, String folderPath, JSONArray added, JSONArray folders) throws Exception {
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, documentId);
+        try (Cursor cursor = getContentResolver().query(children,
+                new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_MIME_TYPE,
+                        DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+            if (cursor == null) return;
+            while (cursor.moveToNext()) {
+                String childId = cursor.getString(0);
+                String mime = cursor.getString(1);
+                String childName = cursor.getString(2);
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                    String childPath = folderPath.isEmpty() ? childName : folderPath + "/" + childName;
+                    folders.put(childPath);
+                    collectFolder(tree, childId, childPath, added, folders);
+                }
+                else addUri(DocumentsContract.buildDocumentUriUsingTree(tree, childId), added, folderPath);
+            }
+        }
+    }
+    private void addUri(Uri uri, JSONArray added) throws Exception { addUri(uri, added, ""); }
+    private void addUri(Uri uri, JSONArray added, String folderPath) throws Exception {
+        String name = uri.getLastPathSegment();
+        long size = 0;
+        try (Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                int sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE);
+                if (nameColumn >= 0) name = cursor.getString(nameColumn);
+                if (sizeColumn >= 0 && !cursor.isNull(sizeColumn)) size = cursor.getLong(sizeColumn);
+            }
+        }
+        String mime = getContentResolver().getType(uri);
+        String kind = mediaKind(name, mime);
+        if (kind == null) return;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.getJSONObject(i);
+            if (uri.toString().equals(item.optString("uri"))) {
+                JSONObject publicExisting = publicItem(item);
+                publicExisting.put("folderPath", folderPath);
+                added.put(publicExisting); return;
+            }
+        }
+        try { getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+        catch (SecurityException ignored) { }
+        JSONObject item = new JSONObject().put("id", UUID.randomUUID().toString()).put("name", name)
+                .put("kind", kind).put("size", size).put("addedAt", System.currentTimeMillis()).put("uri", uri.toString())
+                .put("folderPath", folderPath);
+        items.put(item);
+        added.put(publicItem(item));
+    }
+    private JSONObject publicItem(JSONObject item) throws Exception {
+        return new JSONObject().put("id", item.getString("id")).put("name", item.getString("name"))
+                .put("kind", item.getString("kind")).put("size", item.optLong("size"))
+                .put("addedAt", item.optLong("addedAt")).put("folderPath", item.optString("folderPath", ""));
+    }
+    private String mediaKind(String name, String mime) {
+        String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
+        if (lower.matches(".*\\.(mp3|m4a|aac|wav|flac|ogg|opus|wma|aiff)$") || (mime != null && mime.startsWith("audio/"))) return "audio";
+        if (lower.matches(".*\\.(mp4|m4v|mov|webm|mkv|avi|wmv|flv|mpeg|mpg|3gp)$") || (mime != null && mime.startsWith("video/"))) return "video";
+        return null;
+    }
+    private WebResourceResponse serveMedia(Uri url, String rangeHeader) {
+        try {
+            if (!"media".equals(url.getPathSegments().get(0))) throw new IllegalArgumentException();
+            JSONObject item = find(url.getLastPathSegment());
+            if (item == null) throw new IllegalArgumentException();
+            Uri source = Uri.parse(item.getString("uri"));
+            long size = item.optLong("size", 0);
+            if (size <= 0) {
+                try (android.os.ParcelFileDescriptor descriptor = getContentResolver().openFileDescriptor(source, "r")) {
+                    if (descriptor != null) size = descriptor.getStatSize();
+                }
+            }
+            if (size <= 0) throw new IllegalArgumentException();
+            long start = 0;
+            long end = size - 1;
+            boolean partial = false;
+            if (rangeHeader != null) {
+                java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("bytes=(\\d+)-(\\d*)").matcher(rangeHeader);
+                if (!matcher.matches()) throw new IllegalArgumentException();
+                start = Long.parseLong(matcher.group(1));
+                if (!matcher.group(2).isEmpty()) end = Math.min(end, Long.parseLong(matcher.group(2)));
+                if (start >= size || end < start) throw new IllegalArgumentException();
+                partial = true;
+            }
+            InputStream input = getContentResolver().openInputStream(source);
+            if (input == null) throw new IllegalArgumentException();
+            long skip = start;
+            while (skip > 0) { long moved = input.skip(skip); if (moved <= 0) { if (input.read() < 0) break; moved = 1; } skip -= moved; }
+            final long length = end - start + 1;
+            InputStream bounded = new FilterInputStream(input) {
+                long remaining = length;
+                @Override public int read() throws java.io.IOException {
+                    if (remaining <= 0) return -1;
+                    int value = super.read();
+                    if (value >= 0) remaining--;
+                    return value;
+                }
+                @Override public int read(byte[] buffer, int offset, int count) throws java.io.IOException {
+                    if (remaining <= 0) return -1;
+                    int read = super.read(buffer, offset, (int) Math.min(count, remaining));
+                    if (read > 0) remaining -= read;
+                    return read;
+                }
+            };
+            String name = item.getString("name").toLowerCase(Locale.ROOT);
+            String mime = getContentResolver().getType(source);
+            if (mime == null || mime.equals("application/octet-stream")) {
+                String ext = name.substring(name.lastIndexOf('.') + 1);
+                mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+                if (mime == null) mime = "video".equals(item.getString("kind")) ? "video/mp4" : "audio/mpeg";
+            }
+            java.util.Map<String, String> headers = new java.util.HashMap<>();
+            headers.put("Accept-Ranges", "bytes");
+            headers.put("Content-Length", Long.toString(length));
+            headers.put("Cache-Control", "no-store");
+            if (partial) headers.put("Content-Range", "bytes " + start + "-" + end + "/" + size);
+            return new WebResourceResponse(mime, null, partial ? 206 : 200, partial ? "Partial Content" : "OK", headers, bounded);
+        } catch (Exception error) {
+            return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", null, new ByteArrayInputStream(new byte[0]));
+        }
+    }
+    @Override public void onConfigurationChanged(Configuration configuration) { super.onConfigurationChanged(configuration); }
+    @Override public void onBackPressed() {
+        webView.evaluateJavascript("(() => { const dialog = document.getElementById('dialog-backdrop'); if (dialog && !dialog.classList.contains('hidden')) { document.getElementById('dialog-cancel').click(); return true; } if (document.body.classList.contains('library-open')) { document.body.classList.remove('library-open'); return true; } return false; })()", (handled) -> {
+            if (!"true".equals(handled)) SharedUiActivity.super.onBackPressed();
+        });
+    }
+    @Override protected void onDestroy() { if (webView != null) webView.destroy(); super.onDestroy(); }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "mediabuds-workspace",
+  "private": true,
+  "version": "0.2.0",
+  "workspaces": ["apps/electron", "packages/*"],
+  "scripts": {
+    "start": "npm run start --workspace @mediabuds/electron",
+    "sync:ui": "node packages/ui/scripts/sync.js",
+    "check:ui": "node packages/ui/scripts/sync.js --check",
+    "test": "node --test packages/core/test/*.test.js apps/electron/test/*.test.js && npm run check:ui",
+    "smoke": "npm run smoke --workspace @mediabuds/electron",
+    "smoke:file-open": "node scripts/smoke-file-open.js",
+    "dist:win": "npm run dist:win --workspace @mediabuds/electron",
+    "build:android": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-android.ps1",
+    "build:harmony": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-harmony.ps1",
+    "build:all": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-all.ps1"
+  }
+}

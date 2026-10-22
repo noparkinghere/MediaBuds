@@ -1,0 +1,68 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { mediaKind, safeTitle } = require('@mediabuds/core');
+
+class MediaStore {
+  constructor(directory) {
+    this.directory = directory;
+    this.file = path.join(directory, 'library.json');
+    this.playlistsFile = path.join(directory, 'playlists.json');
+    fs.mkdirSync(directory, { recursive: true });
+    this.items = fs.existsSync(this.file) ? JSON.parse(fs.readFileSync(this.file, 'utf8')) : [];
+    if (!Array.isArray(this.items)) throw new Error('媒体库索引损坏');
+  }
+  list() { return this.items.map(({ id, name, kind, size, addedAt, folderPath }) => ({ id, name, kind, size, addedAt, folderPath: folderPath || '' })); }
+  getPlaylists() {
+    if (!fs.existsSync(this.playlistsFile)) return [];
+    const value = JSON.parse(fs.readFileSync(this.playlistsFile, 'utf8'));
+    return Array.isArray(value) ? value : [];
+  }
+  savePlaylists(value) {
+    if (!Array.isArray(value) || value.length > 200) throw new Error('播放列表数据无效');
+    const ids = new Set(this.items.map((item) => item.id));
+    const clean = value.map((list) => {
+      const mediaIds = [...new Set((Array.isArray(list.mediaIds) ? list.mediaIds : []).filter((id) => ids.has(id)))];
+      const paths = Object.fromEntries(mediaIds.map((id) => [id, String(list.paths?.[id] || '').slice(0, 1000)]));
+      const names = Object.fromEntries(mediaIds.map((id) => [id, String(list.names?.[id] || '').slice(0, 240)]).filter(([, name]) => name));
+      const folders = [...new Set((Array.isArray(list.folders) ? list.folders : []).filter((folder) => typeof folder === 'string').map((folder) => folder.slice(0, 1000)))];
+      return { id: String(list.id).slice(0, 80), name: String(list.name).trim().slice(0, 60), mediaIds, paths, names, folders,
+        treeVersion: list.treeVersion === 2 ? 2 : 1 };
+    }).filter((list) => list.id && list.name);
+    const temporary = `${this.playlistsFile}.tmp`;
+    fs.writeFileSync(temporary, JSON.stringify(clean), 'utf8');
+    fs.renameSync(temporary, this.playlistsFile);
+    return clean;
+  }
+  save() {
+    const temporary = `${this.file}.tmp`;
+    fs.writeFileSync(temporary, JSON.stringify(this.items), 'utf8');
+    fs.renameSync(temporary, this.file);
+  }
+  import(paths) {
+    const added = [];
+    for (const entry of paths) {
+      const source = typeof entry === 'string' ? entry : entry.source;
+      const folderPath = typeof entry === 'string' ? '' : String(entry.folderPath || '');
+      let stat;
+      try { stat = fs.statSync(source); } catch (_) { continue; }
+      const kind = mediaKind(source);
+      if (!kind || !stat.isFile()) continue;
+      const existing = this.items.find((item) => item.source === source);
+      if (existing) { added.push({ ...existing, folderPath }); continue; }
+      const item = { id: crypto.randomUUID(), name: safeTitle(source), kind, size: stat.size, addedAt: new Date().toISOString(), source, folderPath };
+      this.items.unshift(item);
+      added.push(item);
+    }
+    if (added.length) this.save();
+    return added.map(({ id, name, kind, size, addedAt, folderPath }) => ({ id, name, kind, size, addedAt, folderPath: folderPath || '' }));
+  }
+  remove(id) {
+    const length = this.items.length;
+    this.items = this.items.filter((item) => item.id !== id);
+    if (length !== this.items.length) { this.save(); this.savePlaylists(this.getPlaylists()); }
+    return length !== this.items.length;
+  }
+  pathFor(id) { return this.items.find((item) => item.id === id)?.source || null; }
+}
+module.exports = { MediaStore };

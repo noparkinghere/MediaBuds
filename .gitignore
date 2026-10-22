@@ -1,0 +1,10 @@
+node_modules/
+release/
+apps/android/.gradle/
+apps/android/app/build/
+apps/android/build/
+apps/harmony/.hvigor/
+apps/harmony/entry/build/
+apps/harmony/oh_modules/
+apps/harmony/entry/oh_modules/
+*.log

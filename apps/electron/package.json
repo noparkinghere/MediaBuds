@@ -1,0 +1,25 @@
+{
+  "name": "@mediabuds/electron",
+  "version": "0.2.0",
+  "private": true,
+  "productName": "MediaBuds",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "smoke": "electron . --smoke-test && electron . --smoke-ui",
+    "dist:win": "electron-builder --win nsis portable --x64 --publish never"
+  },
+  "dependencies": {"@mediabuds/core":"0.2.0"},
+  "devDependencies": {"electron":"44.5.1","electron-builder":"^26.15.3"},
+  "build": {
+    "appId":"com.mediabuds.desktop",
+    "productName":"MediaBuds",
+    "electronDist":"../../node_modules/electron/dist",
+    "directories":{"output":"../../release/Windows"},
+    "asar":true,
+    "files":["src/**/*","assets/app.png","package.json"],
+    "win":{"target":[{"target":"nsis","arch":["x64"]},{"target":"portable","arch":["x64"]}],"icon":"assets/app.ico"},
+    "nsis":{"oneClick":false,"allowToChangeInstallationDirectory":true,"artifactName":"MediaBuds-Setup-${version}-${arch}.${ext}","include":"build/file-associations.nsh"},
+    "portable":{"artifactName":"MediaBuds-Portable-${version}-${arch}.${ext}"}
+  }
+}

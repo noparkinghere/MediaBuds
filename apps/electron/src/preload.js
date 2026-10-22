@@ -1,0 +1,22 @@
+const { contextBridge, ipcRenderer } = require('electron');
+function call(method, ...args) { return ipcRenderer.invoke('mediabuds:' + method, ...args).then((result) => {
+  if (result && result.__error) throw new Error(result.__error);
+  return result;
+}); }
+contextBridge.exposeInMainWorld('mediaBuds', {
+  list: () => call('list'),
+  takePendingOpen: () => call('takePendingOpen'),
+  onExternalOpen: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on('mediabuds:external-open', listener);
+    return () => ipcRenderer.removeListener('mediabuds:external-open', listener);
+  },
+  importFiles: () => call('importFiles'),
+  importFolder: () => call('importFolder'),
+  getPlaylists: () => call('getPlaylists'),
+  savePlaylists: (lists) => call('savePlaylists', lists),
+  remove: (id) => call('remove', id),
+  mediaUrl: (id) => call('mediaUrl', id),
+  exportPlaylistFile: (value) => call('exportPlaylistFile', value),
+  importPlaylistFile: () => call('importPlaylistFile')
+});
