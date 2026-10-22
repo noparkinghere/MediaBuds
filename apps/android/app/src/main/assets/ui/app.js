@@ -10,12 +10,13 @@
   let queueListId = 'all';
   let selected = null;
   let filter = 'all';
-  let playlistExpanded = false;
+  let playlistExpanded = true;
+  let mediaExpanded = true;
+  let expandedListId = null;
   let playing = false;
   let toastTimer;
   let dialogResolve = null;
   let layout = null;
-  let lastRenderedList = null;
   let suppressClickUntil = 0;
   const closedFolders = new Set();
   let selectionSerial = 0;
@@ -74,32 +75,35 @@
     });
   }
   function renderPlaylists() {
-    const active = listFor(activeList);
-    $('playlist-preview').textContent = active ? `${active.name} · ${active.mediaIds.length} 项` : '';
+    $('playlist-preview').textContent = `${records.length} 个文件 · ${playlists.length} 个列表`;
     const target = $('playlist-list');
-    const scrollTop = target.scrollTop;
-    const activeChanged = lastRenderedList !== activeList;
-    lastRenderedList = activeList;
+    const scroller = $('library-tree-content');
+    const scrollTop = scroller.scrollTop;
     target.replaceChildren();
-    const ordered = [listFor(activeList), ...playlists.filter((list) => list.id !== activeList)].filter(Boolean);
-    for (const list of ordered) {
+    for (const list of playlists) {
       const entry = document.createElement('div');
-      entry.className = `playlist-entry${activeList === list.id ? ' active' : ''}`;
+      entry.className = `playlist-entry${expandedListId === list.id ? ' active' : ''}`;
       const button = document.createElement('button');
       button.type = 'button';
       button.className = `playlist-chip${activeList === list.id ? ' active' : ''}`;
+      button.setAttribute('aria-expanded', String(expandedListId === list.id));
       const title = document.createElement('span');
       title.className = 'playlist-title';
-      title.textContent = `${list.id === 'favorites' ? '♡ ' : activeList === list.id ? '▾ ' : '▸ '}${list.name}`;
+      title.textContent = `${expandedListId === list.id ? '▾' : '▸'}  ${list.id === 'favorites' ? '♡ ' : ''}${list.name}`;
       const count = document.createElement('span');
       count.className = 'playlist-count';
       count.textContent = `${list.mediaIds.length} 项`;
       button.append(title, count);
       button.title = list.name;
-      button.addEventListener('click', () => { activeList = list.id; renderPlaylists(); renderTree(); });
+      button.addEventListener('click', () => {
+        const wasExpanded = expandedListId === list.id;
+        activeList = list.id;
+        expandedListId = wasExpanded ? null : list.id;
+        renderPlaylists(); renderTree();
+      });
       bindContextMenu(button, () => playlistActions(list.id));
       entry.append(button);
-      if (activeList === list.id) {
+      if (expandedListId === list.id) {
         const tree = document.createElement('div');
         tree.id = 'folder-tree';
         tree.className = 'folder-tree';
@@ -109,7 +113,7 @@
       }
       target.append(entry);
     }
-    target.scrollTop = activeChanged ? 0 : scrollTop;
+    scroller.scrollTop = scrollTop;
   }
   async function savePlaylists() {
     playlists = await api.savePlaylists(playlists);
@@ -130,6 +134,11 @@
     playlistExpanded = expanded;
     $('playlist-section').classList.toggle('collapsed', !expanded);
     $('toggle-playlists').setAttribute('aria-expanded', String(expanded));
+  }
+  function setMediaExpanded(expanded) {
+    mediaExpanded = expanded;
+    $('media-section').classList.toggle('collapsed', !expanded);
+    $('toggle-media-list').setAttribute('aria-expanded', String(expanded));
   }
   function listItems(list) {
     return (list?.mediaIds || []).map((id) => {
@@ -296,9 +305,11 @@
     if (changed) await savePlaylists();
     if (initialRefresh) {
       activeList = [...playlists].reverse().find((list) => list.id !== 'favorites')?.id || 'favorites';
+      expandedListId = activeList;
       initialRefresh = false;
     }
     if (!listFor(activeList)) activeList = 'favorites';
+    if (expandedListId && !listFor(expandedListId)) expandedListId = activeList;
     if (selected) selected = records.find((item) => item.id === selected.id) || null;
     renderPlaylists(); renderList(); renderTree(); updateFavoriteButton();
   }
@@ -396,7 +407,10 @@
       paths: Object.fromEntries(items.map((item) => [item.id, item.folderPath || ''])), names: {},
       folders: [...new Set(folders)], treeVersion: 2 });
     activeList = id;
+    expandedListId = id;
     queueListId = id;
+    setPlaylistExpanded(true);
+    setMediaExpanded(false);
     await savePlaylists();
     if (items.length) await select(items[0].id, false);
   }
@@ -421,7 +435,7 @@
     if (playlists.some((list) => list.name === clean)) { notify('播放列表名称已存在'); return; }
     const id = `list-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     playlists.push({ id, name: clean, mediaIds: [], paths: {}, names: {}, folders: [], treeVersion: 2 });
-    try { activeList = id; setPlaylistExpanded(true); await savePlaylists(); }
+    try { activeList = id; expandedListId = id; setPlaylistExpanded(true); setMediaExpanded(false); await savePlaylists(); }
     catch (error) { notify(error.message || String(error)); }
   }
   async function toggleFavorite() {
@@ -462,6 +476,7 @@
       if (!await ask('移除播放列表', `移除「${current.name}」？媒体文件仍保留在媒体列表。`)) return;
       playlists = playlists.filter((list) => list.id !== id);
       if (activeList === id) activeList = 'favorites';
+      if (expandedListId === id) expandedListId = activeList;
     }
     if (queueListId === id) queueListId = 'all';
     await savePlaylists();
@@ -594,6 +609,7 @@
     const favorite = listFor('favorites') || { id: 'favorites', name: '我的收藏' };
     playlists = [{ ...favorite, mediaIds: [], paths: {}, names: {}, folders: [], treeVersion: 2 }];
     activeList = 'favorites';
+    expandedListId = 'favorites';
     queueListId = 'all';
     await savePlaylists();
   }
@@ -634,7 +650,9 @@
         folders: Array.isArray(data.folders) ? data.folders.filter((folder) => typeof folder === 'string').slice(0, 10000) : [],
         treeVersion: 2 });
       activeList = id;
+      expandedListId = id;
       setPlaylistExpanded(true);
+      setMediaExpanded(false);
       await savePlaylists();
       notify(missing ? `已导入 ${ids.length} 项，${missing} 项未在媒体库找到` : `已导入「${name}」`);
     } catch (error) { notify(error.message || String(error)); }
@@ -687,13 +705,18 @@
   $('create-list').addEventListener('click', createList);
   $('import-list').addEventListener('click', importList);
   $('toggle-playlists').addEventListener('click', () => setPlaylistExpanded(!playlistExpanded));
+  $('toggle-media-list').addEventListener('click', () => setMediaExpanded(!mediaExpanded));
   $('clear-playlists').addEventListener('click', () => clearAllLists().catch((error) => notify(error.message || String(error))));
   $('favorite-button').addEventListener('click', toggleFavorite);
   $('add-to-list').addEventListener('click', addToList);
   $('welcome-import').addEventListener('click', importFiles);
-  $('search').addEventListener('input', renderList);
+  $('search').addEventListener('input', () => {
+    if ($('search').value.trim()) { setPlaylistExpanded(true); setMediaExpanded(true); }
+    renderList();
+  });
   document.querySelectorAll('.filter').forEach((button) => button.addEventListener('click', () => {
     filter = button.dataset.filter;
+    setPlaylistExpanded(true); setMediaExpanded(true);
     document.querySelectorAll('.filter').forEach((other) => other.classList.toggle('active', other === button));
     renderList();
   }));

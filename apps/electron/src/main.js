@@ -67,15 +67,22 @@ function createWindow() {
         const pause = () => new Promise(resolve => setTimeout(resolve, 80));
         await pause();
         const pane = document.querySelector('.library-pane').getBoundingClientRect();
-        const media = document.querySelector('#media-list').getBoundingClientRect();
+        const tree = document.querySelector('#library-tree-content').getBoundingClientRect();
         const imports = document.querySelector('.import-actions').getBoundingClientRect();
-        if (media.height < 350 || Math.abs(imports.bottom - pane.bottom) > 2) throw new Error('侧栏媒体区域或底部导入按钮布局错误');
+        if (tree.height < 350 || Math.abs(imports.bottom - pane.bottom) > 2) throw new Error('侧栏层级区域或底部导入按钮布局错误');
         document.querySelector('#toggle-playlists').click();
-        if (document.querySelector('#toggle-playlists').getAttribute('aria-expanded') !== 'true' ||
-            document.querySelector('#playlist-list').getBoundingClientRect().height < 70) throw new Error('播放列表展开失败');
+        if (document.querySelector('#toggle-playlists').getAttribute('aria-expanded') !== 'false' ||
+            document.querySelector('#library-tree-content').getBoundingClientRect().height) throw new Error('媒体播放列表收起失败');
+        document.querySelector('#toggle-playlists').click();
+        document.querySelector('#toggle-media-list').click();
+        if (document.querySelector('#toggle-media-list').getAttribute('aria-expanded') !== 'false' ||
+            document.querySelector('#media-list').getBoundingClientRect().height) throw new Error('播放文件收起失败');
+        document.querySelector('#toggle-media-list').click();
         const chip = [...document.querySelectorAll('.playlist-chip')].find(item => item.textContent.includes('Smoke'));
         if (!chip) throw new Error('播放列表未加载');
         chip.click();
+        if (document.querySelector('#folder-tree')) throw new Error('用户播放列表收起失败');
+        [...document.querySelectorAll('.playlist-chip')].find(item => item.textContent.includes('Smoke')).click();
         if (document.querySelectorAll('.tree-item').length !== 3) throw new Error('目录树项目数量错误');
         const folders = [...document.querySelectorAll('.tree-folder > summary')].map(item => item.textContent);
         if (folders.join('/') !== '第一季/空目录') throw new Error('子目录树错误: ' + folders.join('/'));

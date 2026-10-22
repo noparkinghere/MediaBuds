@@ -90,3 +90,30 @@ body.layout-mobile .player-header{height:84px;padding-top:24px}
 .import-actions{flex:none;gap:8px;margin:0;padding:11px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid #304044;background:#111a20}
 .import-actions>*{min-height:40px;padding:9px 8px;font-size:12px}
 @media(max-height:560px){.library-header{padding-top:8px;padding-bottom:7px}.search-wrap{margin-bottom:8px}.filters{padding-bottom:8px}.playlist-section:not(.collapsed){flex-basis:135px;height:135px;min-height:80px}.import-actions{padding-top:7px;padding-bottom:7px}}
+
+/* The library is one collapsible tree: media files and playlists share its second level. */
+.playlist-section{display:flex;flex:1 1 auto;flex-direction:column;min-height:0;height:auto;padding:0;border-top:1px solid #304044;background:transparent}
+.playlist-section.collapsed{flex:0 0 48px;min-height:48px;height:48px}
+.playlist-heading{min-height:48px;padding:0 11px 0 15px;background:#1b282e}
+.playlist-toggle{max-width:calc(100% - 84px);font-size:12px}
+.playlist-toggle small{font-size:10px}
+.library-tree-content{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#53636b transparent}
+.playlist-section.collapsed .library-tree-content{display:none}
+.media-section{min-width:0;padding:7px 0 4px}
+.media-section-toggle{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;width:calc(100% - 24px);min-height:40px;margin:0 12px;padding:8px 12px;border:0;border-radius:9px;background:#203039;color:#d7e9e5;text-align:left;font-size:12px;font-weight:700}
+.media-section-toggle:hover,.playlist-chip:hover{background:#29413e}
+.media-chevron{display:inline-block;flex:none;color:#80ddc8;font-size:17px;line-height:1}
+.media-section.collapsed .media-chevron{transform:rotate(-90deg)}
+.media-count{margin-left:auto;color:#91a9ac;font-size:11px;font-weight:500}
+.media-list{display:block;flex:none;min-height:0;overflow:visible;padding:5px 12px 8px 28px;border:0}
+.media-section.collapsed .media-list{display:none}
+.media-item{min-height:55px;margin-bottom:2px;padding:6px 8px}
+.playlist-list{display:flex;flex:none;flex-direction:column;gap:3px;min-height:0;max-height:none;overflow:visible;padding:3px 12px 6px 28px}
+.playlist-entry,.playlist-entry.active{border:0;border-radius:9px;background:transparent;overflow:visible}
+.playlist-chip{min-height:39px;padding:8px 11px;border-radius:9px;background:transparent}
+.playlist-chip.active{border-radius:9px;background:#25453f}
+.playlist-chip .playlist-title{font-size:12px}
+.folder-tree{margin-left:18px;padding:4px 0 8px 10px;border-left:1px solid #39534f}
+.folder-tree .list-empty{padding:12px 8px;text-align:left}
+.clear-playlists{display:block;width:calc(100% - 48px);margin:9px 12px 14px 36px}
+@media(max-height:560px){.playlist-section:not(.collapsed){flex:1 1 auto;height:auto;min-height:0}}

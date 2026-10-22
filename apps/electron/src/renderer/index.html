@@ -22,12 +22,16 @@
         <button data-filter="audio" class="filter" type="button">音频</button>
         <button data-filter="favorites" class="filter" type="button">收藏</button>
       </div>
-      <div class="list-heading"><span>媒体列表</span><span id="item-count">0 项</span></div>
-      <div id="media-list" class="media-list" role="listbox" aria-label="媒体列表"></div>
-      <section id="playlist-section" class="playlist-section collapsed" aria-label="播放列表">
-        <div class="playlist-heading"><button id="toggle-playlists" class="playlist-toggle" type="button" aria-expanded="false" aria-controls="playlist-list"><span class="playlist-chevron">⌄</span><span>播放列表</span><small id="playlist-preview"></small></button><div class="playlist-actions"><button id="import-list" class="text-button" type="button" title="从文件导入播放列表">导入</button><button id="create-list" class="text-button" type="button" title="新建播放列表">新建</button></div></div>
-        <div id="playlist-list" class="playlist-list" role="group" aria-label="已保存播放列表"></div>
-        <button id="clear-playlists" class="clear-playlists" type="button">清空全部播放列表</button>
+      <section id="playlist-section" class="playlist-section" aria-label="媒体播放列表">
+        <div class="playlist-heading"><button id="toggle-playlists" class="playlist-toggle" type="button" aria-expanded="true" aria-controls="library-tree-content"><span class="playlist-chevron">⌄</span><span>媒体播放列表</span><small id="playlist-preview"></small></button><div class="playlist-actions"><button id="import-list" class="text-button" type="button" title="从文件导入播放列表">导入列表</button><button id="create-list" class="text-button" type="button" title="新建播放列表">新建</button></div></div>
+        <div id="library-tree-content" class="library-tree-content">
+          <section id="media-section" class="media-section" aria-label="播放文件">
+            <button id="toggle-media-list" class="media-section-toggle" type="button" aria-expanded="true" aria-controls="media-list"><span class="media-chevron">⌄</span><span>播放文件</span><span id="item-count" class="media-count">0 项</span></button>
+            <div id="media-list" class="media-list" role="listbox" aria-label="播放文件"></div>
+          </section>
+          <div id="playlist-list" class="playlist-list" role="group" aria-label="用户播放列表"></div>
+          <button id="clear-playlists" class="clear-playlists" type="button">清空全部播放列表</button>
+        </div>
       </section>
       <div class="import-actions"><button id="import-button" class="primary-button" type="button">＋ 导入文件</button><button id="import-folder" class="secondary-button" type="button">导入文件夹</button></div>
     </aside>
