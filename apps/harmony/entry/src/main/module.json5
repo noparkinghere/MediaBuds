@@ -6,6 +6,11 @@
     "abilities": [{ "name": "EntryAbility", "srcEntry": "./ets/entryability/EntryAbility.ets",
       "description": "$string:module_desc", "icon": "$media:app_icon", "label": "$string:app_name",
       "startWindowIcon": "$media:app_icon", "startWindowBackground": "$color:start_window_background",
-      "exported": true, "skills": [{ "entities": ["entity.system.home"], "actions": ["action.system.home"] }] }]
+      "exported": true, "skills": [
+        { "entities": ["entity.system.home"], "actions": ["action.system.home"] },
+        { "entities": ["entity.system.default"], "actions": ["ohos.want.action.viewData"], "uris": [
+          { "scheme": "file", "type": "image/*" }, { "scheme": "file", "type": "audio/*" }, { "scheme": "file", "type": "video/*" }
+        ] }
+      ] }]
   }
 }

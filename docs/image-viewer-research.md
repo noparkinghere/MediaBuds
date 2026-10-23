@@ -25,4 +25,4 @@
 
 导入识别 **JPEG/JPG、PNG、GIF、WebP、BMP、AVIF**。Windows 使用 Electron/Chromium，Android 与鸿蒙使用各自 WebView；显示能力最终由设备浏览器内核决定。JPEG、PNG、GIF、WebP、BMP 是主要兼容目标；AVIF 在较旧设备上可能无法解码，失败时会提示。GIF 按浏览器默认播放动画。SVG、TIFF、HEIC/HEIF、RAW 与 PSD 需要额外解码和安全处理，本轮不宣称三端可用。图片本身不经过 FFmpeg 音视频播放链路。
 
-Windows 安装程序注册上述图片扩展名的“打开方式”，不会抢占系统默认应用。Android 可通过文件管理器的 `ACTION_VIEW` 打开图片、音频与视频；鸿蒙当前支持应用内文件/目录导入，系统文件关联仍需后续平台适配。Android 调试 APK 和鸿蒙未签名 HAP 的构建成功仅证明资源及代码可以打包，真实设备的色彩管理、AVIF 解码、超大图片内存占用仍需实机验证。
+Windows 安装程序注册上述图片扩展名的“打开方式”，不会抢占系统默认应用。Android 可通过文件管理器的 `ACTION_VIEW` 打开图片、音频与视频。鸿蒙注册 `ohos.want.action.viewData`，收到文件 URI 后复制到应用私有媒体库并打开；这一路径已通过 HAP 构建及包内配置检查，仍需鸿蒙真机验证。Android 调试 APK 和鸿蒙未签名 HAP 的构建成功仅证明资源及代码可以打包，真实设备的色彩管理、AVIF 解码、超大图片内存占用仍需实机验证。

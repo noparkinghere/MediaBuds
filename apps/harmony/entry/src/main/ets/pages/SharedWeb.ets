@@ -4,6 +4,7 @@ import fs from '@ohos.file.fs';
 import preferences from '@ohos.data.preferences';
 import cryptoFramework from '@ohos.security.cryptoFramework';
 import util from '@ohos.util';
+import { ExternalOpenState } from '../ExternalOpenState';
 
 interface MediaItem {
   id: string;
@@ -67,7 +68,11 @@ struct SharedWeb {
   private opening: Promise<void> | null = null;
   private mediaDir: string = '';
 
-  aboutToAppear(): void { this.opening = this.openLibrary(); }
+  aboutToAppear(): void {
+    this.opening = this.openLibrary();
+    ExternalOpenState.onOpen = () => { this.controller.runJavaScript("window.dispatchEvent(new Event('mediabuds-external-open'))"); };
+  }
+  aboutToDisappear(): void { ExternalOpenState.onOpen = null; }
 
   private async openLibrary(): Promise<void> {
     const context = getContext(this);
@@ -122,8 +127,8 @@ struct SharedWeb {
     }
   }
 
-  private async importOne(uri: string, folderPath: string = ''): Promise<MediaItem | null> {
-      const name = decodeURIComponent((uri.split('/').pop() || '媒体').split('?')[0]);
+  private async importOne(uri: string, folderPath: string = '', displayName: string = ''): Promise<MediaItem | null> {
+      const name = displayName || decodeURIComponent((uri.split('/').pop() || '媒体').split('?')[0]);
       const kind = this.kindFor(name);
       if (!kind) return null;
       const existing = this.items.find((item: MediaItem) => item.sourceUri === uri);
@@ -209,7 +214,24 @@ struct SharedWeb {
     const id = String(request.args[0]);
     switch (request.method) {
       case 'list': return JSON.stringify(this.items);
-      case 'takePendingOpen': return '[]';
+      case 'takePendingOpen': {
+        const uri = ExternalOpenState.pendingUri;
+        const type = ExternalOpenState.pendingType;
+        ExternalOpenState.pendingUri = '';
+        ExternalOpenState.pendingType = '';
+        if (!uri) return '[]';
+        const candidate = decodeURIComponent((uri.split('/').pop() || '媒体').split('?')[0]);
+        const suffix: Record<string, string> = {
+          'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp',
+          'image/bmp': 'bmp', 'image/avif': 'avif', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a',
+          'audio/wav': 'wav', 'video/mp4': 'mp4', 'video/webm': 'webm'
+        };
+        const name = this.kindFor(candidate) ? candidate : `${candidate}.${suffix[type] || ''}`;
+        const item = await this.importOne(uri, '', name);
+        if (!item) return '[]';
+        await this.persist();
+        return JSON.stringify([item]);
+      }
       case 'importFiles': return JSON.stringify(await this.importFiles());
       case 'importFolder': return JSON.stringify(await this.importFolder());
       case 'getPlaylists': return JSON.stringify(this.playlists);
