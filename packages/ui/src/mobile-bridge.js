@@ -23,6 +23,12 @@
   }
   window.mediaBuds = {
     list: () => invoke('list'),
+    takePendingOpen: () => invoke('takePendingOpen'),
+    onExternalOpen: (callback) => {
+      const listener = () => callback();
+      window.addEventListener('mediabuds-external-open', listener);
+      return () => window.removeEventListener('mediabuds-external-open', listener);
+    },
     importFiles: () => invoke('importFiles'),
     importFolder: () => invoke('importFolder'),
     getPlaylists: () => invoke('getPlaylists'),

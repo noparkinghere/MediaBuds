@@ -3,6 +3,8 @@
   const api = window.mediaBuds;
   const video = $('video');
   const audio = $('audio');
+  const photo = $('photo');
+  const photoViewport = $('photo-viewport');
   let records = [];
   let playlists = [];
   let activeList = 'favorites';
@@ -25,6 +27,14 @@
   const nameSort = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
   const speeds = [1, 1.25, 1.5, 2, 0.75];
   let speedIndex = 0;
+  const slideIntervals = [3, 5, 8, 12];
+  let slideIntervalIndex = 1;
+  let slideTimer = null;
+  let photoScale = null;
+  let photoRotation = 0;
+  let photoPan = { x: 0, y: 0 };
+  const photoPointers = new Map();
+  let photoGesture = null;
 
   function notify(message) {
     $('toast').textContent = message;
@@ -205,16 +215,25 @@
       button.setAttribute('aria-selected', String(selected?.id === item.id));
       const icon = document.createElement('span');
       icon.className = 'media-icon';
-      icon.textContent = item.kind === 'video' ? '▣' : '♫';
+      icon.textContent = item.kind === 'video' ? '▣' : item.kind === 'image' ? '▧' : '♫';
       const copy = document.createElement('span');
       copy.className = 'media-copy';
       const title = document.createElement('strong');
       title.textContent = item.name;
       const detail = document.createElement('small');
-      detail.textContent = `${item.kind === 'video' ? '视频' : '音频'} · ${sizeLabel(item.size)}`;
+      detail.textContent = `${item.kind === 'video' ? '视频' : item.kind === 'image' ? '图片' : '音频'} · ${sizeLabel(item.size)}`;
       copy.append(title, detail);
       button.append(icon, copy);
-      button.addEventListener('click', () => { queueListId = 'all'; select(item.id, true); });
+      button.addEventListener('click', () => {
+        queueListId = 'all';
+        const now = performance.now();
+        const key = `all:${item.id}`;
+        const doubleClick = lastPlaylistClick?.id === key && now - lastPlaylistClick.at < 500;
+        lastPlaylistClick = doubleClick ? null : { id: key, at: now };
+        if (doubleClick) { select(item.id, true); return; }
+        if (selected?.id === item.id && item.kind !== 'image') { activeMedia().pause(); activeMedia().currentTime = 0; }
+        select(item.id, false);
+      });
       bindContextMenu(button, () => libraryActions(item));
       list.append(button);
     }
@@ -251,17 +270,18 @@
         button.title = item.name;
         const icon = document.createElement('span');
         icon.className = 'tree-icon';
-        icon.textContent = item.kind === 'video' ? '▣' : '♫';
+        icon.textContent = item.kind === 'video' ? '▣' : item.kind === 'image' ? '▧' : '♫';
         const name = document.createElement('span');
         name.textContent = item.name;
         button.append(icon, name);
         button.addEventListener('click', () => {
           queueListId = activeList;
           const now = performance.now();
-          const doubleClick = lastPlaylistClick?.id === item.id && now - lastPlaylistClick.at < 500;
-          lastPlaylistClick = doubleClick ? null : { id: item.id, at: now };
+          const key = `${list.id}:${item.id}`;
+          const doubleClick = lastPlaylistClick?.id === key && now - lastPlaylistClick.at < 500;
+          lastPlaylistClick = doubleClick ? null : { id: key, at: now };
           if (doubleClick) { select(item.id, true); return; }
-          if (selected?.id === item.id) {
+          if (selected?.id === item.id && item.kind !== 'image') {
             activeMedia().pause();
             activeMedia().currentTime = 0;
           }
@@ -316,13 +336,55 @@
   function updatePlayButton() {
     $('play').textContent = playing ? 'Ⅱ' : '▶';
     $('play').style.paddingLeft = playing ? '0' : '4px';
+    $('play').title = selected?.kind === 'image' ? (playing ? '暂停幻灯片' : '播放幻灯片') : '播放或暂停';
+  }
+  function stopSlideshow() {
+    clearInterval(slideTimer);
+    slideTimer = null;
+    if (selected?.kind === 'image') { playing = false; updatePlayButton(); }
+  }
+  function startSlideshow() {
+    if (selected?.kind !== 'image') return;
+    const current = listFor(queueListId);
+    const images = (queueListId === 'all' ? visibleRecords() : treeSorted(listItems(current))).filter((item) => item.kind === 'image');
+    if (images.length < 2) { stopSlideshow(); notify('幻灯片至少需要两张图片'); return; }
+    stopSlideshow();
+    playing = true;
+    updatePlayButton();
+    slideTimer = setInterval(() => adjacent(1, true), slideIntervals[slideIntervalIndex] * 1000);
+  }
+  function fittedPhotoScale() {
+    if (!photo.naturalWidth || !photo.naturalHeight) return 1;
+    const rotated = photoRotation % 180 !== 0;
+    const width = rotated ? photo.naturalHeight : photo.naturalWidth;
+    const height = rotated ? photo.naturalWidth : photo.naturalHeight;
+    return Math.min((photoViewport.clientWidth - 28) / width, (photoViewport.clientHeight - 28) / height, 1);
+  }
+  function drawPhoto() {
+    if (!photo.naturalWidth || !photo.naturalHeight) return;
+    const scale = photoScale ?? fittedPhotoScale();
+    photo.style.width = `${photo.naturalWidth}px`;
+    photo.style.height = `${photo.naturalHeight}px`;
+    photo.style.transform = `translate(-50%, -50%) translate(${photoPan.x}px, ${photoPan.y}px) rotate(${photoRotation}deg) scale(${scale})`;
+    $('photo-scale').textContent = photoScale === null ? '适应窗口' : `${Math.round(scale * 100)}%`;
+    $('track-detail').textContent = `${photo.naturalWidth} × ${photo.naturalHeight} · ${sizeLabel(selected.size)}`;
+  }
+  function setPhotoScale(scale, resetPan = true) {
+    photoScale = scale === null ? null : Math.max(0.05, Math.min(8, scale));
+    if (resetPan) photoPan = { x: 0, y: 0 };
+    drawPhoto();
   }
   function resetMedia() {
+    stopSlideshow();
     for (const media of [video, audio]) {
       media.pause();
       media.removeAttribute('src');
       media.load();
     }
+    photo.removeAttribute('src');
+    photoScale = null;
+    photoRotation = 0;
+    photoPan = { x: 0, y: 0 };
     playing = false;
     updatePlayButton();
     $('seek').value = 0;
@@ -339,19 +401,27 @@
     $('stage').classList.add('empty');
     $('audio-art').classList.add('hidden');
     video.classList.add('hidden');
+    photoViewport.classList.add('hidden');
+    document.body.classList.remove('view-image');
+    $('photo-toolbar').classList.add('hidden');
+    $('slide-interval').classList.add('hidden');
     $('fullscreen-button').classList.add('hidden');
     $('close-current').classList.add('hidden');
     $('favorite-button').classList.add('hidden');
     $('add-to-list').classList.add('hidden');
     $('track-kind').textContent = '准备好播放';
-    $('track-title').textContent = '选择一首歌或一段视频';
+    $('track-title').textContent = '选择音乐、视频或图片';
     $('track-detail').textContent = '支持从设备上的文件导入';
+    $('stage-label').textContent = '媒体伴侣';
+    document.body.classList.remove('library-collapsed');
+    if (layout === 'mobile') document.body.classList.add('library-open');
     renderList(); renderTree(); updateFavoriteButton();
   }
   async function select(id, autoplay = false, closeLibrary = true) {
     const item = records.find((entry) => entry.id === id);
     if (!item) return;
     const serial = selected?.id !== id ? ++selectionSerial : selectionSerial;
+    if (selected?.id === id && item.kind === 'image' && !autoplay) stopSlideshow();
     if (selected?.id !== id) {
       resetMedia();
       selected = item;
@@ -359,16 +429,26 @@
       $('stage').classList.remove('empty');
       $('audio-art').classList.toggle('hidden', item.kind !== 'audio');
       video.classList.toggle('hidden', item.kind !== 'video');
-      $('fullscreen-button').classList.toggle('hidden', item.kind !== 'video');
+      photoViewport.classList.toggle('hidden', item.kind !== 'image');
+      document.body.classList.toggle('view-image', item.kind === 'image');
+      $('photo-toolbar').classList.toggle('hidden', item.kind !== 'image');
+      $('slide-interval').classList.toggle('hidden', item.kind !== 'image');
+      photo.alt = item.name;
+      $('fullscreen-button').classList.toggle('hidden', item.kind === 'audio');
       $('close-current').classList.remove('hidden');
       $('favorite-button').classList.remove('hidden');
       $('add-to-list').classList.remove('hidden');
-      $('track-kind').textContent = item.kind === 'video' ? 'VIDEO' : 'AUDIO';
+      $('track-kind').textContent = item.kind === 'video' ? 'VIDEO' : item.kind === 'image' ? 'PHOTO' : 'AUDIO';
+      $('stage-label').textContent = item.kind === 'image' ? '正在浏览' : '正在播放';
       $('track-title').textContent = listFor(queueListId)?.names?.[id] || item.name;
       $('track-detail').textContent = `${sizeLabel(item.size)} · 保存在本地设备`;
-      const media = activeMedia();
       mediaReady = api.mediaUrl(id).then((url) => {
         if (serial !== selectionSerial) return false;
+        if (item.kind === 'image') {
+          photo.src = url;
+          return true;
+        }
+        const media = activeMedia();
         if (item.kind === 'video' && !autoplay) media.addEventListener('loadedmetadata', () => {
           if (serial !== selectionSerial || !media.paused) return;
           try { media.currentTime = Number.isFinite(media.duration) ? Math.min(0.01, media.duration) : 0.01; }
@@ -383,8 +463,10 @@
       updateFavoriteButton();
     }
     if (closeLibrary) document.body.classList.remove('library-open');
+    if (autoplay && layout === 'desktop') document.body.classList.add('library-collapsed');
     const ready = await mediaReady;
     if (autoplay && ready && serial === selectionSerial) {
+      if (item.kind === 'image') { startSlideshow(); return; }
       try { await activeMedia().play(); } catch (error) { notify('无法播放此文件；请检查系统是否支持该编码'); }
     }
   }
@@ -665,12 +747,13 @@
       await refresh();
     } catch (error) { notify(error.message || String(error)); }
   }
-  function adjacent(step) {
+  function adjacent(step, autoplay = selected?.kind !== 'image' || playing) {
     const current = listFor(queueListId);
-    const list = queueListId === 'all' ? visibleRecords() : treeSorted(listItems(current));
+    const items = queueListId === 'all' ? visibleRecords() : treeSorted(listItems(current));
+    const list = selected?.kind === 'image' ? items.filter((item) => item.kind === 'image') : items;
     if (!list.length) return;
     const index = list.findIndex((item) => item.id === selected?.id);
-    select(list[(index + step + list.length) % list.length].id, true, false);
+    select(list[(index + step + list.length) % list.length].id, autoplay, false);
   }
   function updateLayout() {
     const ratio = innerWidth / Math.max(innerHeight, 1);
@@ -680,6 +763,7 @@
       document.body.classList.toggle('layout-mobile', next === 'mobile');
       document.body.classList.toggle('layout-desktop', next === 'desktop');
       document.body.classList.remove('library-open');
+      if (next === 'mobile' && !selected) document.body.classList.add('library-open');
     }
   }
   for (const media of [video, audio]) {
@@ -694,6 +778,63 @@
     media.addEventListener('ended', () => adjacent(1));
     media.addEventListener('error', () => { if (selected && media === activeMedia()) notify('该文件无法播放，可能是不支持的编码或原文件已移动'); });
   }
+  photo.addEventListener('load', () => {
+    if (selected?.kind === 'image') drawPhoto();
+  });
+  photo.addEventListener('error', () => {
+    if (selected?.kind === 'image') { stopSlideshow(); notify('图片无法显示；请检查格式、文件或设备解码支持'); }
+  });
+  $('photo-fit').addEventListener('click', () => setPhotoScale(null));
+  $('photo-actual').addEventListener('click', () => setPhotoScale(1));
+  $('photo-zoom-in').addEventListener('click', () => setPhotoScale((photoScale ?? fittedPhotoScale()) * 1.25, false));
+  $('photo-zoom-out').addEventListener('click', () => setPhotoScale((photoScale ?? fittedPhotoScale()) / 1.25, false));
+  $('photo-rotate').addEventListener('click', () => { photoRotation = (photoRotation + 90) % 360; photoPan = { x: 0, y: 0 }; drawPhoto(); });
+  $('slide-interval').addEventListener('click', () => {
+    slideIntervalIndex = (slideIntervalIndex + 1) % slideIntervals.length;
+    $('slide-interval').textContent = `${slideIntervals[slideIntervalIndex]} 秒`;
+    if (playing && selected?.kind === 'image') startSlideshow();
+  });
+  photoViewport.addEventListener('wheel', (event) => {
+    if (selected?.kind !== 'image') return;
+    event.preventDefault();
+    setPhotoScale((photoScale ?? fittedPhotoScale()) * (event.deltaY < 0 ? 1.15 : 1 / 1.15), false);
+  }, { passive: false });
+  photoViewport.addEventListener('dblclick', () => setPhotoScale(photoScale === null ? 1 : null));
+  photoViewport.addEventListener('pointerdown', (event) => {
+    if (selected?.kind !== 'image') return;
+    photoViewport.setPointerCapture(event.pointerId);
+    photoPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (photoPointers.size === 1) photoGesture = { x: event.clientX, y: event.clientY, panX: photoPan.x, panY: photoPan.y };
+    else if (photoPointers.size === 2) {
+      const [a, b] = [...photoPointers.values()];
+      photoGesture = { distance: Math.hypot(a.x - b.x, a.y - b.y), scale: photoScale ?? fittedPhotoScale() };
+    }
+  });
+  photoViewport.addEventListener('pointermove', (event) => {
+    if (!photoPointers.has(event.pointerId)) return;
+    photoPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (photoPointers.size === 2 && photoGesture?.distance) {
+      const [a, b] = [...photoPointers.values()];
+      photoScale = Math.max(0.05, Math.min(8, photoGesture.scale * Math.hypot(a.x - b.x, a.y - b.y) / photoGesture.distance));
+      drawPhoto();
+    } else if (photoPointers.size === 1 && photoGesture && photoScale !== null) {
+      photoPan = { x: photoGesture.panX + event.clientX - photoGesture.x, y: photoGesture.panY + event.clientY - photoGesture.y };
+      drawPhoto();
+    }
+  });
+  function endPhotoPointer(event) {
+    if (!photoPointers.has(event.pointerId)) return;
+    const first = photoGesture;
+    photoPointers.delete(event.pointerId);
+    if (!photoPointers.size && first && !first.distance && photoScale === null && event.pointerType === 'touch') {
+      const distance = event.clientX - first.x;
+      if (Math.abs(distance) > 70 && Math.abs(event.clientY - first.y) < Math.abs(distance)) adjacent(distance < 0 ? 1 : -1, playing);
+    }
+    if (!photoPointers.size) photoGesture = null;
+  }
+  photoViewport.addEventListener('pointerup', endPhotoPointer);
+  photoViewport.addEventListener('pointercancel', endPhotoPointer);
+  addEventListener('resize', drawPhoto);
   $('import-button').addEventListener('click', importFiles);
   $('app-dialog').addEventListener('submit', (event) => {
     event.preventDefault();
@@ -722,15 +863,16 @@
   }));
   $('play').addEventListener('click', async () => {
     if (!selected) { importFiles(); return; }
+    if (selected.kind === 'image') { if (playing) stopSlideshow(); else startSlideshow(); return; }
     try { if (activeMedia().paused) await activeMedia().play(); else activeMedia().pause(); }
     catch (_) { notify('无法播放此文件'); }
   });
   $('previous').addEventListener('click', () => adjacent(-1));
   $('next').addEventListener('click', () => adjacent(1));
-  $('seek').addEventListener('input', () => { const media = activeMedia(); if (Number.isFinite(media.duration)) media.currentTime = Number($('seek').value) / 1000 * media.duration; });
+  $('seek').addEventListener('input', () => { if (selected?.kind === 'image') return; const media = activeMedia(); if (Number.isFinite(media.duration)) media.currentTime = Number($('seek').value) / 1000 * media.duration; });
   $('volume').addEventListener('input', () => { video.volume = audio.volume = Number($('volume').value) / 100; });
   $('speed').addEventListener('click', () => { speedIndex = (speedIndex + 1) % speeds.length; video.playbackRate = audio.playbackRate = speeds[speedIndex]; $('speed').textContent = `${speeds[speedIndex]}×`; });
-  $('fullscreen-button').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else (video.requestFullscreen?.() || $('stage').requestFullscreen?.()); });
+  $('fullscreen-button').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else (selected?.kind === 'image' ? $('stage') : video).requestFullscreen?.(); });
   $('close-current').addEventListener('click', closeCurrent);
   document.addEventListener('click', (event) => { if (!$('item-menu').contains(event.target)) hideMenu(); });
   document.addEventListener('scroll', hideMenu, true);
@@ -747,8 +889,8 @@
     if (event.code === 'Escape' && dialogResolve) { finishDialog(null); return; }
     if (event.target instanceof HTMLInputElement) return;
     if (event.code === 'Space') { event.preventDefault(); $('play').click(); }
-    else if (event.code === 'ArrowRight' && selected) activeMedia().currentTime += 5;
-    else if (event.code === 'ArrowLeft' && selected) activeMedia().currentTime -= 5;
+    else if (event.code === 'ArrowRight' && selected) { if (selected.kind === 'image') adjacent(1); else activeMedia().currentTime += 5; }
+    else if (event.code === 'ArrowLeft' && selected) { if (selected.kind === 'image') adjacent(-1); else activeMedia().currentTime -= 5; }
     else if (event.code === 'Escape') { if (dialogResolve) finishDialog(null); else document.body.classList.remove('library-open'); }
   });
   addEventListener('resize', updateLayout);
@@ -763,7 +905,9 @@
       if (!added.length) return;
       await refresh();
       queueListId = 'all';
-      await select(added[0].id, true);
+      await select(added[0].id, added[0].kind !== 'image');
+      if (layout === 'desktop') document.body.classList.add('library-collapsed');
+      document.body.classList.remove('library-open');
     }).catch((error) => notify(error.message || String(error)));
   }
   if (typeof api.onExternalOpen === 'function') api.onExternalOpen(scheduleExternalOpen);

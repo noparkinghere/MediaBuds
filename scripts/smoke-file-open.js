@@ -5,7 +5,7 @@ const { spawnSync } = require('node:child_process');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mediabuds-open-smoke-'));
 function wav(file) {
-  const samples = 8000;
+  const samples = 24000;
   const output = Buffer.alloc(44 + samples * 2);
   output.write('RIFF', 0);
   output.writeUInt32LE(output.length - 8, 4);
@@ -24,9 +24,9 @@ function wav(file) {
 
 try {
   const first = path.join(root, 'first.wav');
-  const second = path.join(root, 'second.wav');
+  const second = path.join(root, 'second.png');
   wav(first);
-  wav(second);
+  fs.copyFileSync(path.resolve(__dirname, '../assets/app_icon.png'), second);
   const executable = process.argv[2] || path.resolve(__dirname, '../node_modules/electron/dist/electron.exe');
   const packaged = path.basename(executable).toLowerCase() === 'mediabuds.exe';
   const args = packaged ? ['--smoke-open', first] : [path.resolve(__dirname, '../apps/electron'), '--smoke-open', first];

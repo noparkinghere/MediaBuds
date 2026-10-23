@@ -36,6 +36,7 @@ public final class SharedUiActivity extends Activity {
     private int pendingImportId;
     private int pendingPlaylistId;
     private String pendingPlaylistPayload;
+    private Uri pendingExternalUri;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -43,6 +44,7 @@ public final class SharedUiActivity extends Activity {
         catch (Exception ignored) { items = new JSONArray(); }
         try { playlists = new JSONArray(getPreferences(MODE_PRIVATE).getString("playlists", "[]")); }
         catch (Exception ignored) { playlists = new JSONArray(); }
+        acceptExternalIntent(getIntent());
         webView = new WebView(this);
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -68,6 +70,16 @@ public final class SharedUiActivity extends Activity {
         webView.addJavascriptInterface(new Bridge(), "MediaBudsNative");
         setContentView(webView);
         webView.loadUrl("file:///android_asset/ui/index.html");
+    }
+
+    private void acceptExternalIntent(Intent intent) {
+        if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction())) pendingExternalUri = intent.getData();
+    }
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        acceptExternalIntent(intent);
+        if (webView != null) webView.evaluateJavascript("window.dispatchEvent(new Event('mediabuds-external-open'))", null);
     }
 
     private JSONObject find(String id) {
@@ -98,12 +110,20 @@ public final class SharedUiActivity extends Activity {
                             reply(id, publicItems, null);
                             break;
                         }
+                        case "takePendingOpen": {
+                            JSONArray added = new JSONArray();
+                            Uri uri = pendingExternalUri;
+                            pendingExternalUri = null;
+                            if (uri != null) { addUri(uri, added); if (added.length() > 0) save(); }
+                            reply(id, added, null);
+                            break;
+                        }
                         case "importFiles": {
                             pendingImportId = id;
                             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                             intent.addCategory(Intent.CATEGORY_OPENABLE);
                             intent.setType("*/*");
-                            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*", "video/*", "application/ogg", "application/x-matroska"});
+                            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*", "video/*", "image/*", "application/ogg", "application/x-matroska"});
                             intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
                             startActivityForResult(intent, PICK_MEDIA);
@@ -330,6 +350,7 @@ public final class SharedUiActivity extends Activity {
         String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
         if (lower.matches(".*\\.(mp3|m4a|aac|wav|flac|ogg|opus|wma|aiff)$") || (mime != null && mime.startsWith("audio/"))) return "audio";
         if (lower.matches(".*\\.(mp4|m4v|mov|webm|mkv|avi|wmv|flv|mpeg|mpg|3gp)$") || (mime != null && mime.startsWith("video/"))) return "video";
+        if (lower.matches(".*\\.(jpg|jpeg|png|gif|webp|bmp|avif)$") || (mime != null && mime.matches("image/(jpeg|png|gif|webp|bmp|avif)"))) return "image";
         return null;
     }
     private WebResourceResponse serveMedia(Uri url, String rangeHeader) {
@@ -381,7 +402,7 @@ public final class SharedUiActivity extends Activity {
             if (mime == null || mime.equals("application/octet-stream")) {
                 String ext = name.substring(name.lastIndexOf('.') + 1);
                 mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
-                if (mime == null) mime = "video".equals(item.getString("kind")) ? "video/mp4" : "audio/mpeg";
+                if (mime == null) mime = "image".equals(item.getString("kind")) ? "image/jpeg" : "video".equals(item.getString("kind")) ? "video/mp4" : "audio/mpeg";
             }
             java.util.Map<String, String> headers = new java.util.HashMap<>();
             headers.put("Accept-Ranges", "bytes");

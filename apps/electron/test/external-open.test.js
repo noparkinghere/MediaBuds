@@ -11,6 +11,7 @@ test('system file arguments only include existing supported media files', (t) =>
   const video = path.join(root, 'sample clip.MP4');
   const audio = path.join(root, 'track.wav');
   const text = path.join(root, 'notes.txt');
-  for (const source of [video, audio, text]) fs.writeFileSync(source, 'sample');
-  assert.deepEqual(mediaPathsFromArgs(['--smoke-open', root, video, video, audio, text, path.join(root, 'missing.mp4')]), [video, audio]);
+  const image = path.join(root, 'picture.PNG');
+  for (const source of [video, audio, image, text]) fs.writeFileSync(source, 'sample');
+  assert.deepEqual(mediaPathsFromArgs(['--smoke-open', root, video, video, audio, image, text, path.join(root, 'missing.mp4')]), [video, audio, image]);
 });

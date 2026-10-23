@@ -2,9 +2,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { mediaKind, rangeFor } = require('../index');
 
-test('recognizes local audio and video', () => {
+test('recognizes local audio, video and common images', () => {
   assert.equal(mediaKind('a.FLAC'), 'audio');
   assert.equal(mediaKind('movie.MKV'), 'video');
+  assert.equal(mediaKind('photo.JPEG'), 'image');
+  assert.equal(mediaKind('photo.webp'), 'image');
   assert.equal(mediaKind('notes.txt'), null);
 });
 

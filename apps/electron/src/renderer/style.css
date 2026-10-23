@@ -117,3 +117,20 @@ body.layout-mobile .player-header{height:84px;padding-top:24px}
 .folder-tree .list-empty{padding:12px 8px;text-align:left}
 .clear-playlists{display:block;width:calc(100% - 48px);margin:9px 12px 14px 36px}
 @media(max-height:560px){.playlist-section:not(.collapsed){flex:1 1 auto;height:auto;min-height:0}}
+
+/* Photo mode shares the media queue but gives the image the full viewing area. */
+.filters{overflow-x:auto;scrollbar-width:none}.filters::-webkit-scrollbar{display:none}.filter{flex:none}
+body.view-image .stage{aspect-ratio:auto;height:min(72dvh,760px);max-height:calc(100dvh - 238px);min-height:170px;background:#0a1013}
+.photo-viewport{position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab}
+.photo-viewport:active{cursor:grabbing}
+.photo-viewport img{position:absolute;top:50%;left:50%;max-width:none;max-height:none;transform-origin:center;user-select:none;pointer-events:none}
+.photo-toolbar{display:flex;align-items:center;justify-content:center;gap:8px;min-height:42px;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+.photo-toolbar button{flex:none;padding:7px 10px;border:1px solid #3a5652;border-radius:9px;background:#1b2b2b;color:#d2f5ec;font-size:12px}
+.photo-toolbar button:hover{background:#31554d}
+.photo-toolbar span{min-width:72px;text-align:center;color:#9fbeb7;font-size:12px}
+body.view-image .timeline,body.view-image .volume-control,body.view-image #speed{display:none}
+body.view-image .control-row{margin-top:4px}
+body.view-image .controls{padding-top:10px}
+body.layout-mobile.view-image .stage{height:calc(100dvh - 262px);max-height:none;aspect-ratio:auto}
+body.layout-mobile .photo-toolbar{justify-content:flex-start}
+.stage:fullscreen{height:100dvh!important;max-height:none!important;aspect-ratio:auto;border:0;border-radius:0}

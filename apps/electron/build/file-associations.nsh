@@ -34,11 +34,18 @@
   !insertmacro ${OP} "mpeg" "MPEG video"
   !insertmacro ${OP} "mpg" "MPEG video"
   !insertmacro ${OP} "3gp" "3GP video"
+  !insertmacro ${OP} "jpg" "JPEG image"
+  !insertmacro ${OP} "jpeg" "JPEG image"
+  !insertmacro ${OP} "png" "PNG image"
+  !insertmacro ${OP} "gif" "GIF image"
+  !insertmacro ${OP} "webp" "WebP image"
+  !insertmacro ${OP} "bmp" "BMP image"
+  !insertmacro ${OP} "avif" "AVIF image"
 !macroend
 
 !macro customInstall
   WriteRegStr SHELL_CONTEXT "Software\MediaBuds\Capabilities" "ApplicationName" "MediaBuds"
-  WriteRegStr SHELL_CONTEXT "Software\MediaBuds\Capabilities" "ApplicationDescription" "MediaBuds local audio and video player"
+  WriteRegStr SHELL_CONTEXT "Software\MediaBuds\Capabilities" "ApplicationDescription" "MediaBuds local media player"
   WriteRegStr SHELL_CONTEXT "Software\RegisteredApplications" "MediaBuds" "Software\MediaBuds\Capabilities"
   WriteRegStr SHELL_CONTEXT "Software\Classes\Applications\MediaBuds.exe\shell\open\command" "" '"$appExe" "%1"'
   !insertmacro MediaBudsAllAssociations MediaBudsAssociation

@@ -95,6 +95,7 @@ struct SharedWeb {
     const extension = name.includes('.') ? name.split('.').pop()?.toLowerCase() : '';
     if (['mp3','m4a','aac','wav','flac','ogg','opus','wma','aiff'].includes(extension || '')) return 'audio';
     if (['mp4','m4v','mov','webm','mkv','avi','wmv','flv','mpeg','mpg','3gp'].includes(extension || '')) return 'video';
+    if (['jpg','jpeg','png','gif','webp','bmp','avif'].includes(extension || '')) return 'image';
     return '';
   }
 
@@ -111,6 +112,12 @@ struct SharedWeb {
       case 'mov': return 'video/quicktime';
       case 'mkv': return 'video/x-matroska';
       case 'avi': return 'video/x-msvideo';
+      case 'jpg': case 'jpeg': return 'image/jpeg';
+      case 'png': return 'image/png';
+      case 'gif': return 'image/gif';
+      case 'webp': return 'image/webp';
+      case 'bmp': return 'image/bmp';
+      case 'avif': return 'image/avif';
       default: return kind === 'audio' ? 'audio/mpeg' : 'video/mp4';
     }
   }
@@ -152,7 +159,7 @@ struct SharedWeb {
 
   private async importFiles(): Promise<Array<MediaItem>> {
     const options: picker.DocumentSelectOptions = { maxSelectNumber: 30,
-      fileSuffixFilters: ['音频视频|.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus,.wma,.aiff,.mp4,.m4v,.mov,.webm,.mkv,.avi,.wmv,.flv,.mpeg,.mpg,.3gp'] };
+      fileSuffixFilters: ['媒体文件|.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus,.wma,.aiff,.mp4,.m4v,.mov,.webm,.mkv,.avi,.wmv,.flv,.mpeg,.mpg,.3gp,.jpg,.jpeg,.png,.gif,.webp,.bmp,.avif'] };
     const uris = await new picker.DocumentViewPicker(getContext(this)).select(options);
     const added: Array<MediaItem> = [];
     for (const uri of uris) {
@@ -202,6 +209,7 @@ struct SharedWeb {
     const id = String(request.args[0]);
     switch (request.method) {
       case 'list': return JSON.stringify(this.items);
+      case 'takePendingOpen': return '[]';
       case 'importFiles': return JSON.stringify(await this.importFiles());
       case 'importFolder': return JSON.stringify(await this.importFolder());
       case 'getPlaylists': return JSON.stringify(this.playlists);
@@ -348,7 +356,7 @@ struct SharedWeb {
         if (start >= item.size || end < start) throw new Error('无效范围');
         partial = true;
       }
-      end = Math.min(end, start + 2 * 1024 * 1024 - 1);
+      end = Math.min(end, start + (item.kind === 'image' ? item.size : 2 * 1024 * 1024) - 1);
       if (end < item.size - 1) partial = true;
       const file = fs.openSync(`${this.mediaDir}/${item.storedName}`, fs.OpenMode.READ_ONLY);
       let content: Uint8Array;

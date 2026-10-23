@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' https://mediabuds.local mediabuds: blob:; connect-src 'self' mediabuds:; object-src 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://mediabuds.local mediabuds:; media-src 'self' https://mediabuds.local mediabuds: blob:; connect-src 'self' mediabuds:; object-src 'none'; base-uri 'none'">
   <meta name="theme-color" content="#101318">
   <title>MediaBuds</title>
   <link rel="stylesheet" href="style.css">
@@ -12,7 +12,7 @@
   <div class="shell">
     <aside id="library-pane" class="library-pane">
       <header class="library-header">
-        <div class="brand"><span class="brand-mark">▶</span><span><strong>MediaBuds</strong><small>本地影音空间</small></span></div>
+        <div class="brand"><span class="brand-mark">▶</span><span><strong>MediaBuds</strong><small>本地媒体伴侣</small></span></div>
         <button id="close-library" class="icon-button close-library" title="关闭播放列表" aria-label="关闭播放列表">✕</button>
       </header>
       <div class="search-wrap"><span>⌕</span><input id="search" type="search" placeholder="搜索文件名" aria-label="搜索媒体"></div>
@@ -20,6 +20,7 @@
         <button data-filter="all" class="filter active" type="button">全部</button>
         <button data-filter="video" class="filter" type="button">视频</button>
         <button data-filter="audio" class="filter" type="button">音频</button>
+        <button data-filter="image" class="filter" type="button">图片</button>
         <button data-filter="favorites" class="filter" type="button">收藏</button>
       </div>
       <section id="playlist-section" class="playlist-section" aria-label="媒体播放列表">
@@ -38,21 +39,23 @@
     <div id="scrim" class="scrim"></div>
     <main class="player-pane">
       <header class="player-header">
-        <div class="header-left"><button id="toggle-library" class="icon-button menu-button" type="button" title="播放列表" aria-label="打开播放列表">☰</button><span class="eyebrow">正在播放</span></div>
+        <div class="header-left"><button id="toggle-library" class="icon-button menu-button" type="button" title="媒体列表" aria-label="打开媒体列表">☰</button><span id="stage-label" class="eyebrow">媒体伴侣</span></div>
         <div class="header-right"><span class="local-pill"><i></i> 本地播放</span><button id="favorite-button" class="icon-button hidden" type="button" title="加入或移出收藏" aria-label="加入或移出收藏">♡</button><button id="add-to-list" class="icon-button hidden" type="button" title="加入播放列表" aria-label="加入播放列表">＋</button><button id="close-current" class="icon-button hidden" type="button" title="关闭当前播放" aria-label="关闭当前播放">✕</button></div>
       </header>
       <div class="stage-wrap">
         <div id="stage" class="stage empty">
-          <div id="welcome" class="welcome"><div class="welcome-orbit"><span>▶</span></div><h2>让喜欢的声音和画面<br>留在身边</h2><p>导入本地音频或视频，随时播放。</p><button id="welcome-import" class="primary-button" type="button">选择本地文件</button></div>
+          <div id="welcome" class="welcome"><div class="welcome-orbit"><span>▶</span></div><h2>让喜欢的声音和画面<br>留在身边</h2><p>导入本地音乐、视频或图片，随时欣赏。</p><button id="welcome-import" class="primary-button" type="button">选择本地文件</button></div>
           <div id="audio-art" class="audio-art hidden"><div class="audio-disc"><span>♫</span></div><span>NOW PLAYING</span></div>
           <video id="video" class="hidden" playsinline preload="metadata"></video>
           <audio id="audio" preload="metadata"></audio>
+          <div id="photo-viewport" class="photo-viewport hidden"><img id="photo" alt="" draggable="false"></div>
         </div>
-        <div class="track-meta"><div><span id="track-kind" class="track-kind">准备好播放</span><h2 id="track-title">选择一首歌或一段视频</h2><p id="track-detail">支持从设备上的文件导入</p></div><button id="fullscreen-button" class="icon-button hidden" type="button" title="全屏" aria-label="全屏">⛶</button></div>
+        <div class="track-meta"><div><span id="track-kind" class="track-kind">准备好播放</span><h2 id="track-title">选择音乐、视频或图片</h2><p id="track-detail">支持从设备上的文件导入</p></div><button id="fullscreen-button" class="icon-button hidden" type="button" title="全屏" aria-label="全屏">⛶</button></div>
       </div>
       <footer class="controls">
+        <div id="photo-toolbar" class="photo-toolbar hidden" role="group" aria-label="图片浏览工具"><button id="photo-fit" type="button" title="适应窗口">适应窗口</button><button id="photo-actual" type="button" title="原始大小">1:1</button><button id="photo-zoom-out" type="button" aria-label="缩小图片">－</button><span id="photo-scale">适应窗口</span><button id="photo-zoom-in" type="button" aria-label="放大图片">＋</button><button id="photo-rotate" type="button" title="顺时针旋转 90 度">旋转 ↻</button></div>
         <div class="timeline"><span id="current-time">0:00</span><input id="seek" type="range" min="0" max="1000" value="0" aria-label="播放进度"><span id="duration">0:00</span></div>
-        <div class="control-row"><div class="control-side"><label class="volume-control" title="音量">◖ <input id="volume" type="range" min="0" max="100" value="100" aria-label="音量"></label></div><div class="transport"><button id="previous" class="icon-button" type="button" title="上一项" aria-label="上一项">⏮</button><button id="play" class="play-button" type="button" title="播放或暂停" aria-label="播放或暂停">▶</button><button id="next" class="icon-button" type="button" title="下一项" aria-label="下一项">⏭</button></div><div class="control-side right"><button id="speed" class="speed-button" type="button" title="播放速度">1×</button></div></div>
+        <div class="control-row"><div class="control-side"><label class="volume-control" title="音量">◖ <input id="volume" type="range" min="0" max="100" value="100" aria-label="音量"></label></div><div class="transport"><button id="previous" class="icon-button" type="button" title="上一项" aria-label="上一项">⏮</button><button id="play" class="play-button" type="button" title="播放或暂停幻灯片" aria-label="播放或暂停幻灯片">▶</button><button id="next" class="icon-button" type="button" title="下一项" aria-label="下一项">⏭</button></div><div class="control-side right"><button id="speed" class="speed-button" type="button" title="播放速度">1×</button><button id="slide-interval" class="speed-button hidden" type="button" title="幻灯片间隔">5 秒</button></div></div>
       </footer>
     </main>
   </div>

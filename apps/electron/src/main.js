@@ -234,7 +234,7 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
       if (!range) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${stat.size}` } });
       const item = store.items.find((entry) => entry.source === source);
       const extension = path.extname(source).slice(1).toLowerCase();
-      const mime = item.kind === 'audio' ? ({ mp3:'audio/mpeg', m4a:'audio/mp4', aac:'audio/aac', wav:'audio/wav', flac:'audio/flac', ogg:'audio/ogg', opus:'audio/ogg', wma:'audio/x-ms-wma', aiff:'audio/aiff' }[extension] || 'application/octet-stream') : ({ mp4:'video/mp4', m4v:'video/mp4', mov:'video/quicktime', webm:'video/webm', mkv:'video/x-matroska', avi:'video/x-msvideo', wmv:'video/x-ms-wmv', flv:'video/x-flv', mpeg:'video/mpeg', mpg:'video/mpeg', '3gp':'video/3gpp' }[extension] || 'application/octet-stream');
+      const mime = item.kind === 'image' ? ({ jpg:'image/jpeg', jpeg:'image/jpeg', png:'image/png', gif:'image/gif', webp:'image/webp', bmp:'image/bmp', avif:'image/avif' }[extension] || 'application/octet-stream') : item.kind === 'audio' ? ({ mp3:'audio/mpeg', m4a:'audio/mp4', aac:'audio/aac', wav:'audio/wav', flac:'audio/flac', ogg:'audio/ogg', opus:'audio/ogg', wma:'audio/x-ms-wma', aiff:'audio/aiff' }[extension] || 'application/octet-stream') : ({ mp4:'video/mp4', m4v:'video/mp4', mov:'video/quicktime', webm:'video/webm', mkv:'video/x-matroska', avi:'video/x-msvideo', wmv:'video/x-ms-wmv', flv:'video/x-flv', mpeg:'video/mpeg', mpg:'video/mpeg', '3gp':'video/3gpp' }[extension] || 'application/octet-stream');
       const headers = { 'Content-Type': mime, 'Accept-Ranges': 'bytes', 'Content-Length': String(range.end - range.start + 1), 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' };
       if (range.partial) headers['Content-Range'] = `bytes ${range.start}-${range.end}/${stat.size}`;
       const body = stat.size ? Readable.toWeb(fs.createReadStream(source, { start: range.start, end: range.end })) : null;
@@ -248,7 +248,7 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
     return store.import(sources);
   });
   handle('importFiles', async () => {
-    const result = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'], filters: [{ name: '音频和视频', extensions: ['mp3','m4a','aac','wav','flac','ogg','opus','wma','aiff','mp4','m4v','mov','webm','mkv','avi','wmv','flv','mpeg','mpg','3gp'] }] });
+    const result = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'], filters: [{ name: '媒体文件', extensions: ['mp3','m4a','aac','wav','flac','ogg','opus','wma','aiff','mp4','m4v','mov','webm','mkv','avi','wmv','flv','mpeg','mpg','3gp','jpg','jpeg','png','gif','webp','bmp','avif'] }] });
     return result.canceled ? [] : store.import(result.filePaths);
   });
   handle('importFolder', async () => {

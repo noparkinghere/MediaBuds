@@ -2,11 +2,14 @@ const path = require('node:path');
 
 const AUDIO = new Set(['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus', 'wma', 'aiff']);
 const VIDEO = new Set(['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'wmv', 'flv', 'mpeg', 'mpg', '3gp']);
+const IMAGE = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif']);
+const IMAGE_MIME = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/bmp', 'image/avif']);
 
 function mediaKind(name, mime = '') {
   const extension = path.extname(String(name)).slice(1).toLowerCase();
   if (AUDIO.has(extension) || (!extension && mime.startsWith('audio/'))) return 'audio';
   if (VIDEO.has(extension) || (!extension && mime.startsWith('video/'))) return 'video';
+  if (IMAGE.has(extension) || (!extension && IMAGE_MIME.has(String(mime).toLowerCase()))) return 'image';
   return null;
 }
 
