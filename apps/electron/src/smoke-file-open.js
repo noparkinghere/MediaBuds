@@ -51,6 +51,16 @@ async function runExternalOpenSmoke({ app, window, firstPath }) {
     throw new Error(`图片浏览控件或关闭后侧栏状态异常：${JSON.stringify(photoControls)}`);
   const count = await window.webContents.executeJavaScript('window.mediaBuds.list().then(items => items.length)');
   if (count !== 2) throw new Error(`系统文件导入数量错误：${count}`);
+  const defaultList = await window.webContents.executeJavaScript(`(async () => {
+    const lists = await window.mediaBuds.getPlaylists();
+    return {
+      items: lists.find(list => list.id === 'default')?.mediaIds.length,
+      visible: !!document.querySelector('.playlist-chip[title="默认播放列表"]'),
+      favoriteInTree: [...document.querySelectorAll('.playlist-chip')].some(chip => chip.textContent.includes('收藏'))
+    };
+  })()`);
+  if (defaultList.items !== 2 || !defaultList.visible || defaultList.favoriteInTree)
+    throw new Error(`系统直接打开文件未进入默认播放列表：${JSON.stringify(defaultList)}`);
 }
 
 module.exports = { runExternalOpenSmoke };

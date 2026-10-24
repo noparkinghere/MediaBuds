@@ -7,14 +7,13 @@
   const photoViewport = $('photo-viewport');
   let records = [];
   let playlists = [];
-  let activeList = 'favorites';
+  let activeList = 'default';
   let initialRefresh = true;
   let queueListId = 'all';
   let selected = null;
   let filter = 'all';
-  let playlistExpanded = true;
   let mediaExpanded = true;
-  let expandedListId = null;
+  const expandedListIds = new Set();
   let playing = false;
   let toastTimer;
   let dialogResolve = null;
@@ -73,50 +72,57 @@
   function listFor(id) { return playlists.find((list) => list.id === id); }
   function sorted(items) { return [...items].sort((a, b) => nameSort.compare(a.name, b.name)); }
   function treeSorted(items) {
-    return [...items].sort((a, b) => {
-      const left = String(a.folderPath || '').split('/').filter(Boolean);
-      const right = String(b.folderPath || '').split('/').filter(Boolean);
-      for (let i = 0; i < Math.min(left.length, right.length); i++) {
-        const order = nameSort.compare(left[i], right[i]);
-        if (order) return order;
+    const root = { files: [], folders: new Map() };
+    for (const item of items) {
+      let node = root;
+      for (const part of String(item.folderPath || '').split('/').filter(Boolean)) {
+        if (!node.folders.has(part)) node.folders.set(part, { files: [], folders: new Map() });
+        node = node.folders.get(part);
       }
-      if (left.length !== right.length) return left.length - right.length;
-      return nameSort.compare(a.name, b.name);
-    });
+      node.files.push(item);
+    }
+    const result = [];
+    function visit(node) {
+      result.push(...sorted(node.files));
+      for (const [, child] of [...node.folders].sort(([a], [b]) => nameSort.compare(a, b))) visit(child);
+    }
+    visit(root);
+    return result;
   }
   function renderPlaylists() {
-    $('playlist-preview').textContent = `${records.length} 个文件 · ${playlists.length} 个列表`;
+    $('playlist-preview').textContent = `${records.length} 个文件 · ${playlists.length - 1} 个列表`;
     const target = $('playlist-list');
     const scroller = $('library-tree-content');
     const scrollTop = scroller.scrollTop;
     target.replaceChildren();
-    for (const list of playlists) {
+    for (const list of playlists.filter((entry) => entry.id !== 'favorites')) {
       const entry = document.createElement('div');
-      entry.className = `playlist-entry${expandedListId === list.id ? ' active' : ''}`;
+      entry.className = `playlist-entry${activeList === list.id ? ' active' : ''}`;
       const button = document.createElement('button');
       button.type = 'button';
       button.className = `playlist-chip${activeList === list.id ? ' active' : ''}`;
-      button.setAttribute('aria-expanded', String(expandedListId === list.id));
+      button.setAttribute('aria-expanded', String(expandedListIds.has(list.id)));
       const title = document.createElement('span');
       title.className = 'playlist-title';
-      title.textContent = `${expandedListId === list.id ? '▾' : '▸'}  ${list.id === 'favorites' ? '♡ ' : ''}${list.name}`;
+      title.textContent = `${expandedListIds.has(list.id) ? '▾' : '▸'}  ${list.name}`;
       const count = document.createElement('span');
       count.className = 'playlist-count';
       count.textContent = `${list.mediaIds.length} 项`;
       button.append(title, count);
       button.title = list.name;
       button.addEventListener('click', () => {
-        const wasExpanded = expandedListId === list.id;
         activeList = list.id;
-        expandedListId = wasExpanded ? null : list.id;
+        if (expandedListIds.has(list.id)) expandedListIds.delete(list.id);
+        else expandedListIds.add(list.id);
         renderPlaylists(); renderTree();
       });
       bindContextMenu(button, () => playlistActions(list.id));
       entry.append(button);
-      if (expandedListId === list.id) {
+      if (expandedListIds.has(list.id)) {
         const tree = document.createElement('div');
-        tree.id = 'folder-tree';
+        if (activeList === list.id) tree.id = 'folder-tree';
         tree.className = 'folder-tree';
+        tree.dataset.listId = list.id;
         tree.setAttribute('role', 'tree');
         tree.setAttribute('aria-label', `${list.name}的内容`);
         entry.append(tree);
@@ -140,11 +146,6 @@
     return sorted(records.filter((item) => (filter === 'all' || item.kind === filter || (filter === 'favorites' && favorites.includes(item.id)))
       && item.name.toLocaleLowerCase().includes(term)));
   }
-  function setPlaylistExpanded(expanded) {
-    playlistExpanded = expanded;
-    $('playlist-section').classList.toggle('collapsed', !expanded);
-    $('toggle-playlists').setAttribute('aria-expanded', String(expanded));
-  }
   function setMediaExpanded(expanded) {
     mediaExpanded = expanded;
     $('media-section').classList.toggle('collapsed', !expanded);
@@ -156,7 +157,6 @@
       return item && { ...item, name: list.names?.[id] || item.name, folderPath: list.paths?.[id] ?? item.folderPath };
     }).filter(Boolean);
   }
-  function listRecords() { return listItems(listFor(activeList)); }
   function hideMenu() { $('item-menu').classList.add('hidden'); }
   function showMenu(event, actions) {
     event.preventDefault();
@@ -239,11 +239,13 @@
     }
   }
   function renderTree() {
-    const target = $('folder-tree');
-    if (!target) return;
+    for (const target of document.querySelectorAll('.folder-tree')) renderListTree(target);
+  }
+  function renderListTree(target) {
     target.replaceChildren();
-    const list = listFor(activeList);
-    const items = listRecords();
+    const list = listFor(target.dataset.listId);
+    if (!list) return;
+    const items = listItems(list);
     if (!items.length && !(list?.folders || []).length) {
       const empty = document.createElement('div');
       empty.className = 'list-empty';
@@ -275,7 +277,7 @@
         name.textContent = item.name;
         button.append(icon, name);
         button.addEventListener('click', () => {
-          queueListId = activeList;
+          queueListId = list.id;
           const now = performance.now();
           const key = `${list.id}:${item.id}`;
           const doubleClick = lastPlaylistClick?.id === key && now - lastPlaylistClick.at < 500;
@@ -315,6 +317,14 @@
       playlists.unshift({ id: 'favorites', name: '我的收藏', mediaIds: [], paths: {}, names: {}, folders: [], treeVersion: 2 });
       changed = true;
     }
+    if (!listFor('default')) {
+      const assigned = new Set(playlists.filter((list) => list.id !== 'favorites').flatMap((list) => list.mediaIds));
+      const unassigned = initialRefresh ? records.filter((item) => !assigned.has(item.id)) : [];
+      playlists.splice(1, 0, { id: 'default', name: '默认播放列表', mediaIds: unassigned.map((item) => item.id),
+        paths: Object.fromEntries(unassigned.map((item) => [item.id, ''])), names: {}, folders: [], treeVersion: 2 });
+      changed = true;
+    }
+    if (listFor('default').name !== '默认播放列表') { listFor('default').name = '默认播放列表'; changed = true; }
     for (const list of playlists) if (list.id.startsWith('folder-') && list.treeVersion !== 2) {
       const relative = (path) => String(path || '').split('/').filter(Boolean).slice(1).join('/');
       list.paths = Object.fromEntries(list.mediaIds.map((id) => [id, relative(list.paths?.[id] ?? records.find((item) => item.id === id)?.folderPath)]));
@@ -324,12 +334,12 @@
     }
     if (changed) await savePlaylists();
     if (initialRefresh) {
-      activeList = [...playlists].reverse().find((list) => list.id !== 'favorites')?.id || 'favorites';
-      expandedListId = activeList;
+      activeList = 'default';
+      expandedListIds.add(activeList);
       initialRefresh = false;
     }
-    if (!listFor(activeList)) activeList = 'favorites';
-    if (expandedListId && !listFor(expandedListId)) expandedListId = activeList;
+    if (!listFor(activeList)) activeList = 'default';
+    for (const id of expandedListIds) if (!listFor(id)) expandedListIds.delete(id);
     if (selected) selected = records.find((item) => item.id === selected.id) || null;
     renderPlaylists(); renderList(); renderTree(); updateFavoriteButton();
   }
@@ -475,10 +485,24 @@
       const added = await api.importFiles();
       await refresh();
       if (added?.length) {
-        await addImportedList(added.map((item) => ({ ...item, folderPath: '' })), [], 'file');
+        await addToDefault(added);
+        activeList = 'default';
+        expandedListIds.add('default');
+        queueListId = 'default';
+        setMediaExpanded(false);
+        await savePlaylists();
+        await select(added[0].id, false);
         notify(`已导入 ${added.length} 个文件`);
       }
     } catch (error) { notify(error.message || String(error)); }
+  }
+  function addToDefault(items) {
+    const list = listFor('default');
+    if (!list) return;
+    for (const item of items) {
+      if (!list.mediaIds.includes(item.id)) list.mediaIds.push(item.id);
+      list.paths[item.id] = '';
+    }
   }
   async function addImportedList(items, folders, type) {
     const sequence = playlists.filter((list) => /^(folder|file)-/.test(list.id)).length + 1;
@@ -489,9 +513,8 @@
       paths: Object.fromEntries(items.map((item) => [item.id, item.folderPath || ''])), names: {},
       folders: [...new Set(folders)], treeVersion: 2 });
     activeList = id;
-    expandedListId = id;
+    expandedListIds.add(id);
     queueListId = id;
-    setPlaylistExpanded(true);
     setMediaExpanded(false);
     await savePlaylists();
     if (items.length) await select(items[0].id, false);
@@ -517,7 +540,7 @@
     if (playlists.some((list) => list.name === clean)) { notify('播放列表名称已存在'); return; }
     const id = `list-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     playlists.push({ id, name: clean, mediaIds: [], paths: {}, names: {}, folders: [], treeVersion: 2 });
-    try { activeList = id; expandedListId = id; setPlaylistExpanded(true); setMediaExpanded(false); await savePlaylists(); }
+    try { activeList = id; expandedListIds.add(id); setMediaExpanded(false); await savePlaylists(); }
     catch (error) { notify(error.message || String(error)); }
   }
   async function toggleFavorite() {
@@ -535,37 +558,45 @@
   async function addToList() {
     if (!selected) return;
     const custom = playlists.filter((list) => list.id !== 'favorites');
-    if (!custom.length) { notify('请先新建播放列表'); document.body.classList.add('library-open'); return; }
-    const name = await ask('加入播放列表', `输入播放列表名称：\n${custom.map((list) => list.name).join('、')}`, custom[0].name);
+    const name = await ask('移至播放列表', `输入播放列表名称：\n${custom.map((list) => list.name).join('、')}`, listFor(queueListId)?.name || custom[0].name);
     if (name === null) return;
     const target = custom.find((list) => list.name === name.trim());
     if (!target) { notify('找不到该播放列表'); return; }
     if (!target.mediaIds.includes(selected.id)) target.mediaIds.push(selected.id);
     if (!target.paths) target.paths = {};
     target.paths[selected.id] = selected.folderPath || '';
-    try { await savePlaylists(); notify(`已加入「${target.name}」`); }
+    for (const source of playlists.filter((list) => list.id === queueListId || list.id === 'default')) {
+      if (source.id === target.id || source.id === 'favorites') continue;
+      source.mediaIds = source.mediaIds.filter((id) => id !== selected.id);
+      delete source.paths[selected.id];
+      delete source.names[selected.id];
+    }
+    queueListId = target.id;
+    activeList = target.id;
+    expandedListIds.add(target.id);
+    try { await savePlaylists(); notify(`已移至「${target.name}」`); }
     catch (error) { notify(error.message || String(error)); }
   }
   function pathWithin(path, folder) { return path === folder || path.startsWith(`${folder}/`); }
   function childPath(path, folder) { return path === folder ? '' : path.slice(folder.length + 1); }
   async function deleteList(id) {
     const current = listFor(id);
-    if (!current) return;
+    if (!current || id === 'default') return;
     if (id === 'favorites') {
       if (!await ask('清空收藏', '清空收藏中的所有条目？媒体文件仍保留在媒体列表。')) return;
       current.mediaIds = []; current.paths = {}; current.names = {}; current.folders = [];
     } else {
       if (!await ask('移除播放列表', `移除「${current.name}」？媒体文件仍保留在媒体列表。`)) return;
       playlists = playlists.filter((list) => list.id !== id);
-      if (activeList === id) activeList = 'favorites';
-      if (expandedListId === id) expandedListId = activeList;
+      if (activeList === id) activeList = 'default';
+      expandedListIds.delete(id);
     }
     if (queueListId === id) queueListId = 'all';
     await savePlaylists();
   }
   async function renameList(id) {
     const current = listFor(id);
-    if (!current) return;
+    if (!current || id === 'default') return;
     const name = await ask('重命名播放列表', '输入新的播放列表名称。', current.name);
     if (name === null) return;
     const clean = name.trim().slice(0, 60);
@@ -647,11 +678,13 @@
   }
   function playlistActions(id) {
     const list = listFor(id);
+    if (!list) return [];
+    if (id === 'default') return [{ label: '保存为播放列表文件', run: () => exportList(id) }];
     return [
       { label: '重命名播放列表', run: () => renameList(id) },
       { label: '保存为播放列表文件', run: () => exportList(id) },
-      { label: id === 'favorites' ? '清空收藏' : '移除播放列表', run: () => deleteList(id) }
-    ].filter(() => !!list);
+      { label: '移除播放列表', run: () => deleteList(id) }
+    ];
   }
   function fileActions(listId, mediaId) {
     const list = listFor(listId);
@@ -689,9 +722,11 @@
   async function clearAllLists() {
     if (!await ask('清空全部播放列表', '移除所有播放列表并清空收藏？媒体列表和原始文件仍会保留。')) return;
     const favorite = listFor('favorites') || { id: 'favorites', name: '我的收藏' };
-    playlists = [{ ...favorite, mediaIds: [], paths: {}, names: {}, folders: [], treeVersion: 2 }];
-    activeList = 'favorites';
-    expandedListId = 'favorites';
+    playlists = [{ ...favorite, mediaIds: [], paths: {}, names: {}, folders: [], treeVersion: 2 },
+      { id: 'default', name: '默认播放列表', mediaIds: [], paths: {}, names: {}, folders: [], treeVersion: 2 }];
+    activeList = 'default';
+    expandedListIds.clear();
+    expandedListIds.add('default');
     queueListId = 'all';
     await savePlaylists();
   }
@@ -732,8 +767,7 @@
         folders: Array.isArray(data.folders) ? data.folders.filter((folder) => typeof folder === 'string').slice(0, 10000) : [],
         treeVersion: 2 });
       activeList = id;
-      expandedListId = id;
-      setPlaylistExpanded(true);
+      expandedListIds.add(id);
       setMediaExpanded(false);
       await savePlaylists();
       notify(missing ? `已导入 ${ids.length} 项，${missing} 项未在媒体库找到` : `已导入「${name}」`);
@@ -845,19 +879,18 @@
   $('import-folder').addEventListener('click', importFolder);
   $('create-list').addEventListener('click', createList);
   $('import-list').addEventListener('click', importList);
-  $('toggle-playlists').addEventListener('click', () => setPlaylistExpanded(!playlistExpanded));
   $('toggle-media-list').addEventListener('click', () => setMediaExpanded(!mediaExpanded));
   $('clear-playlists').addEventListener('click', () => clearAllLists().catch((error) => notify(error.message || String(error))));
   $('favorite-button').addEventListener('click', toggleFavorite);
   $('add-to-list').addEventListener('click', addToList);
   $('welcome-import').addEventListener('click', importFiles);
   $('search').addEventListener('input', () => {
-    if ($('search').value.trim()) { setPlaylistExpanded(true); setMediaExpanded(true); }
+    if ($('search').value.trim()) setMediaExpanded(true);
     renderList();
   });
   document.querySelectorAll('.filter').forEach((button) => button.addEventListener('click', () => {
     filter = button.dataset.filter;
-    setPlaylistExpanded(true); setMediaExpanded(true);
+    setMediaExpanded(true);
     document.querySelectorAll('.filter').forEach((other) => other.classList.toggle('active', other === button));
     renderList();
   }));
@@ -904,7 +937,9 @@
       const added = await api.takePendingOpen();
       if (!added.length) return;
       await refresh();
-      queueListId = 'all';
+      addToDefault(added);
+      await savePlaylists();
+      queueListId = 'default';
       await select(added[0].id, added[0].kind !== 'image');
       if (layout === 'desktop') document.body.classList.add('library-collapsed');
       document.body.classList.remove('library-open');

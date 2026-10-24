@@ -15,7 +15,15 @@ let store;
 let mainWindow;
 const pendingOpenPaths = new Set();
 const externalOpenSmoke = process.argv.includes('--smoke-open');
+const uiSmoke = process.argv.includes('--smoke-ui');
+const basicSmoke = process.argv.includes('--smoke-test');
+let smokeDataDir;
+let smokeMediaDir;
 if (process.env.MEDIABUDS_SMOKE_OPEN_DATA) app.setPath('userData', process.env.MEDIABUDS_SMOKE_OPEN_DATA);
+if (uiSmoke || basicSmoke) {
+  smokeDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mediabuds-ui-'));
+  app.setPath('userData', smokeDataDir);
+}
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) app.quit();
 else {
@@ -29,13 +37,6 @@ else {
       mainWindow.webContents.send('mediabuds:external-open');
     }
   });
-}
-const uiSmoke = process.argv.includes('--smoke-ui');
-let smokeDataDir;
-let smokeMediaDir;
-if (uiSmoke) {
-  smokeDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mediabuds-ui-'));
-  app.setPath('userData', smokeDataDir);
 }
 function handle(method, operation) {
   ipcMain.handle(`mediabuds:${method}`, async (_event, ...args) => {
@@ -70,10 +71,15 @@ function createWindow() {
         const tree = document.querySelector('#library-tree-content').getBoundingClientRect();
         const imports = document.querySelector('.import-actions').getBoundingClientRect();
         if (tree.height < 350 || Math.abs(imports.bottom - pane.bottom) > 2) throw new Error('侧栏层级区域或底部导入按钮布局错误');
-        document.querySelector('#toggle-playlists').click();
-        if (document.querySelector('#toggle-playlists').getAttribute('aria-expanded') !== 'false' ||
-            document.querySelector('#library-tree-content').getBoundingClientRect().height) throw new Error('媒体播放列表收起失败');
-        document.querySelector('#toggle-playlists').click();
+        const heading = document.querySelector('.playlist-heading .playlist-toggle');
+        if (!heading || heading.tagName === 'BUTTON' || !document.querySelector('#library-tree-content').getBoundingClientRect().height)
+          throw new Error('媒体播放列表顶层不应折叠');
+        const defaultChip = document.querySelector('.playlist-chip[title="默认播放列表"]');
+        if (!defaultChip || [...document.querySelectorAll('.playlist-chip')].some(item => item.textContent.includes('收藏')))
+          throw new Error('默认播放列表或收藏层级错误');
+        defaultChip.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 80, clientY: 80 }));
+        if ([...document.querySelectorAll('#item-menu button')].some(item => /重命名|移除/.test(item.textContent)))
+          throw new Error('默认播放列表不能重命名或移除');
         document.querySelector('#toggle-media-list').click();
         if (document.querySelector('#toggle-media-list').getAttribute('aria-expanded') !== 'false' ||
             document.querySelector('#media-list').getBoundingClientRect().height) throw new Error('播放文件收起失败');
@@ -81,6 +87,10 @@ function createWindow() {
         const chip = [...document.querySelectorAll('.playlist-chip')].find(item => item.textContent.includes('Smoke'));
         if (!chip) throw new Error('播放列表未加载');
         chip.click();
+        if (!document.querySelector('#folder-tree')) throw new Error('用户播放列表展开失败');
+        if (document.querySelector('.playlist-chip[title="默认播放列表"]')?.getAttribute('aria-expanded') !== 'true')
+          throw new Error('展开另一个播放列表时默认播放列表被收起');
+        [...document.querySelectorAll('.playlist-chip')].find(item => item.textContent.includes('Smoke')).click();
         if (document.querySelector('#folder-tree')) throw new Error('用户播放列表收起失败');
         [...document.querySelectorAll('.playlist-chip')].find(item => item.textContent.includes('Smoke')).click();
         if (document.querySelectorAll('.tree-item').length !== 3) throw new Error('目录树项目数量错误');
@@ -88,6 +98,9 @@ function createWindow() {
         if (folders.join('/') !== '第一季/空目录') throw new Error('子目录树错误: ' + folders.join('/'));
         if (!document.querySelector('#folder-tree > .tree-item')?.textContent.includes('trailer')) throw new Error('根目录文件没有排在文件夹前');
         if (!document.querySelector('.tree-folder > .tree-item')?.textContent.includes('episode2')) throw new Error('子目录文件没有排在目录前');
+        const nestedFiles = [...document.querySelectorAll('#folder-tree > .tree-folder > .tree-item')].map(item => item.textContent);
+        if (!nestedFiles[0]?.includes('episode2') || !nestedFiles[1]?.includes('episode10'))
+          throw new Error('子目录媒体文件没有按名称排序');
         document.querySelector('.tree-item').click();
         await pause();
         if (!document.querySelector('#audio').paused) throw new Error('单击播放列表条目后意外自动播放');
@@ -98,7 +111,12 @@ function createWindow() {
         const lists = await window.mediaBuds.getPlaylists();
         if (lists.find(item => item.name === 'Smoke')?.mediaIds.length !== 3) throw new Error('关闭播放错误地移除了条目');
         if (document.querySelectorAll('.media-item').length !== 3) throw new Error('媒体列表被改变');
-        const context = (element) => element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 80, clientY: 80 }));
+        let contextIndex = 0;
+        const context = (element) => {
+          contextIndex++;
+          if (!element) throw new Error('右键目标不存在，步骤 ' + contextIndex);
+          element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 80, clientY: 80 }));
+        };
         const menu = (label) => {
           const option = [...document.querySelectorAll('#item-menu button')].find(item => item.textContent.includes(label));
           if (!option) throw new Error('菜单缺少 ' + label);
@@ -137,7 +155,10 @@ function createWindow() {
         document.querySelector('#app-dialog').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
         await pause();
         if ((await window.mediaBuds.getPlaylists()).some(item => item.name === '已重命名 (2)')) throw new Error('右键移除播放列表失败');
-        [...document.querySelectorAll('.playlist-chip')].find(item => item.title === '已重命名')?.click();
+        const renamedChip = [...document.querySelectorAll('.playlist-chip')].find(item => item.title === '已重命名');
+        if (!renamedChip) throw new Error('重命名后的播放列表不存在');
+        if (renamedChip.getAttribute('aria-expanded') === 'true') renamedChip.click();
+        [...document.querySelectorAll('.playlist-chip')].find(item => item.title === '已重命名').click();
         context(document.querySelector('#folder-tree > .tree-item'));
         menu('从当前播放列表移除');
         await pause();
@@ -166,7 +187,9 @@ function createWindow() {
         document.querySelector('#app-dialog').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
         await pause();
         const remaining = await window.mediaBuds.getPlaylists();
-        if (remaining.length !== 1 || remaining[0].id !== 'favorites' || remaining[0].mediaIds.length) throw new Error('清空全部播放列表失败');
+        if (remaining.length !== 2 || remaining.some(item => item.mediaIds.length) ||
+            !remaining.some(item => item.id === 'favorites') || !remaining.some(item => item.id === 'default' && item.name === '默认播放列表'))
+          throw new Error('清空全部播放列表失败');
         return true;
       })()`);
       if (!result) throw new Error('界面交互检查失败');
