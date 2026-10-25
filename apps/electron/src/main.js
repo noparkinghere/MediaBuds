@@ -44,6 +44,14 @@ function handle(method, operation) {
     catch (error) { return { __error: error.message || String(error) }; }
   });
 }
+async function waitForLayout(window, layout) {
+  const className = layout === 'mobile' ? 'layout-mobile' : 'layout-desktop';
+  for (let attempt = 0; attempt < 20; attempt++) {
+    if (await window.webContents.executeJavaScript(`document.body.classList.contains('${className}')`)) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`${layout === 'mobile' ? '竖屏' : '横屏'}布局未激活`);
+}
 function createWindow() {
   const smoke = process.argv.includes('--smoke-test') || uiSmoke || externalOpenSmoke;
   const window = new BrowserWindow({
@@ -101,12 +109,26 @@ function createWindow() {
         const nestedFiles = [...document.querySelectorAll('#folder-tree > .tree-folder > .tree-item')].map(item => item.textContent);
         if (!nestedFiles[0]?.includes('episode2') || !nestedFiles[1]?.includes('episode10'))
           throw new Error('子目录媒体文件没有按名称排序');
-        document.querySelector('.tree-item').click();
+        const treeItem = document.querySelector('.tree-item');
+        treeItem.click();
         await pause();
         if (!document.querySelector('#audio').paused) throw new Error('单击播放列表条目后意外自动播放');
-        document.querySelector('.tree-item').click();
+        if (!treeItem.isConnected || document.body.classList.contains('library-collapsed'))
+          throw new Error('单击预览后播放列表条目或侧栏状态异常');
+        treeItem.click();
         await pause();
-        if (document.querySelector('#audio').paused) throw new Error('双击播放列表条目后没有播放');
+        if (document.querySelector('#audio').paused || !document.body.classList.contains('library-collapsed'))
+          throw new Error('双击播放列表条目后没有播放或收起侧栏');
+        document.querySelector('#close-current').click();
+        const mediaItem = document.querySelector('.media-item');
+        mediaItem.click();
+        await pause();
+        if (!mediaItem.isConnected || !document.querySelector('#audio').paused || document.body.classList.contains('library-collapsed'))
+          throw new Error('单击媒体文件后预览或侧栏状态异常');
+        mediaItem.click();
+        await pause();
+        if (document.querySelector('#audio').paused || !document.body.classList.contains('library-collapsed'))
+          throw new Error('双击媒体文件后没有播放或收起侧栏');
         document.querySelector('#close-current').click();
         const lists = await window.mediaBuds.getPlaylists();
         if (lists.find(item => item.name === 'Smoke')?.mediaIds.length !== 3) throw new Error('关闭播放错误地移除了条目');
@@ -193,6 +215,23 @@ function createWindow() {
         return true;
       })()`);
       if (!result) throw new Error('界面交互检查失败');
+      window.setSize(390, 780);
+      await waitForLayout(window, 'mobile');
+      const mobileSelection = await window.webContents.executeJavaScript(`(async () => {
+        if (!document.body.classList.contains('layout-mobile')) throw new Error('竖屏布局未启用');
+        document.body.classList.add('library-open');
+        const item = document.querySelector('.media-item');
+        item.click();
+        await new Promise(resolve => setTimeout(resolve, 80));
+        const previewOpen = item.isConnected && document.body.classList.contains('library-open') && document.querySelector('#audio').paused;
+        item.click();
+        await new Promise(resolve => setTimeout(resolve, 80));
+        const playbackClosed = !document.body.classList.contains('library-open') && !document.querySelector('#audio').paused;
+        document.querySelector('#close-current').click();
+        return { previewOpen, playbackClosed };
+      })()`);
+      if (!mobileSelection.previewOpen || !mobileSelection.playbackClosed)
+        throw new Error(`竖屏列表单击预览或双击播放异常：${JSON.stringify(mobileSelection)}`);
       console.log('关闭播放、目录排序、逐级右键操作、列表文件往返、重复导入文件夹和清空检查通过');
       app.exit(0);
     } catch (error) { console.error(error); app.exit(1); }
@@ -202,11 +241,9 @@ function createWindow() {
       const ready = await window.webContents.executeJavaScript('window.mediaBuds.list().then(items => Array.isArray(items) && Boolean(document.querySelector("#media-list")))');
       if (!ready) throw new Error('共享界面或媒体库桥接不可用');
       window.setSize(390, 780);
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      if (!await window.webContents.executeJavaScript('document.body.classList.contains("layout-mobile")')) throw new Error('竖屏布局未激活');
+      await waitForLayout(window, 'mobile');
       window.setSize(1200, 320);
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      if (!await window.webContents.executeJavaScript('document.body.classList.contains("layout-desktop")')) throw new Error('横屏布局未激活');
+      await waitForLayout(window, 'desktop');
       const diagnosis = await window.webContents.executeJavaScript(`(async () => {
         const items = await window.mediaBuds.list();
         const sample = items.find(item => item.kind === 'video' && item.name.toLowerCase().endsWith('.mp4'));

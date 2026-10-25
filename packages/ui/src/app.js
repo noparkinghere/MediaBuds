@@ -211,6 +211,7 @@
       const button = document.createElement('button');
       button.type = 'button';
       button.className = `media-item${selected?.id === item.id ? ' active' : ''}`;
+      button.dataset.mediaId = item.id;
       button.setAttribute('role', 'option');
       button.setAttribute('aria-selected', String(selected?.id === item.id));
       const icon = document.createElement('span');
@@ -236,6 +237,13 @@
       });
       bindContextMenu(button, () => libraryActions(item));
       list.append(button);
+    }
+  }
+  function updateSelectionHighlights() {
+    for (const button of document.querySelectorAll('.media-item, .tree-item')) {
+      const active = button.dataset.mediaId === selected?.id;
+      button.classList.toggle('active', active);
+      if (button.classList.contains('media-item')) button.setAttribute('aria-selected', String(active));
     }
   }
   function renderTree() {
@@ -269,6 +277,7 @@
         const button = document.createElement('button');
         button.type = 'button';
         button.className = `tree-item${selected?.id === item.id ? ' active' : ''}`;
+        button.dataset.mediaId = item.id;
         button.title = item.name;
         const icon = document.createElement('span');
         icon.className = 'tree-icon';
@@ -469,10 +478,10 @@
         media.playbackRate = speeds[speedIndex];
         return true;
       }).catch((error) => { notify(error.message || String(error)); return false; });
-      renderList(); renderTree();
+      updateSelectionHighlights();
       updateFavoriteButton();
     }
-    if (closeLibrary) document.body.classList.remove('library-open');
+    if (closeLibrary && autoplay) document.body.classList.remove('library-open');
     if (autoplay && layout === 'desktop') document.body.classList.add('library-collapsed');
     const ready = await mediaReady;
     if (autoplay && ready && serial === selectionSerial) {
