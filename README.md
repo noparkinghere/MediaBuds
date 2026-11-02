@@ -11,6 +11,7 @@ MediaBuds 是离线本地媒体伴侣，支持音频、视频和图片。Windows
 - 图片可适应窗口、按原始大小查看、缩放、旋转、全屏、左右切换及按 3/5/8/12 秒播放幻灯片。单击列表预览，双击播放；从系统文件直接打开时隐藏侧栏，关闭当前媒体后恢复侧栏。设计取舍见 [图片浏览调研](docs/image-viewer-research.md)。
 - 媒体字节按 Range 请求分段读取，支持大文件拖动进度。
 - 完全本地运行，无账号和服务器。Windows 和 Android 媒体库保存原文件引用；鸿蒙将导入文件复制到应用私有目录。移除媒体库项目不会删除 Windows 或 Android 原文件。
+- 顶部主题菜单可选择跟随系统、浅色或深色；选择保存在当前设备上。媒体搜索、筛选、播放列表和导入功能位于侧边栏。
 
 目前可识别并导入 MP3、M4A、AAC、WAV、FLAC、OGG、Opus、WMA、AIFF、MP4、M4V、MOV、WebM、MKV、AVI、WMV、FLV、MPEG、MPG、3GP。**可导入不等于保证能播放**：实际解码仍依赖 Electron、Android WebView 或鸿蒙 ArkWeb。Windows 已用 H.264/AAC MP4 实际验证；Android 模拟器已验证 WAV 和 MP4。AVI、WMV、FLV 等 PotPlayer 常见格式尚没有跨三端的完整解码能力。详细调研和实现路线见 [格式支持调研](docs/format-support.md)。
 
@@ -35,3 +36,5 @@ npm run build:harmony
 `npm run build:all` 顺序执行共享检查和三端构建。产物位于 `release/Windows/`、`release/Android/`、`release/HarmonyOS/`。Android 构建生成调试签名 APK；鸿蒙构建生成未签名 HAP，需要按目标设备要求签名后安装。
 
 `packages/ui/src/` 是唯一的界面编辑位置；修改后运行 `npm run sync:ui`。`packages/core/` 保存可共用的媒体类型与 Range 规则；`apps/electron/`、`apps/android/`、`apps/harmony/` 是三个原生外壳。
+
+`assets/app_icon.png` 是唯一的应用图标原图。修改原图后运行 `python scripts/generate-app-icon.py` 生成各端图标和界面图标，再运行 `npm run sync:ui` 同步界面资源。

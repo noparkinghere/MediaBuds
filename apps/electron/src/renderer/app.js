@@ -1,6 +1,29 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const api = window.mediaBuds;
+  const themeKey = 'mediabuds-theme';
+  const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
+  let themeMode = 'system';
+  try {
+    const saved = localStorage.getItem(themeKey);
+    if (['system', 'light', 'dark'].includes(saved)) themeMode = saved;
+  } catch (_) { /* The current session still supports theme changes. */ }
+  function applyTheme() {
+    const resolved = themeMode === 'system' ? (systemTheme.matches ? 'dark' : 'light') : themeMode;
+    document.documentElement.dataset.theme = resolved;
+    document.querySelector('meta[name="theme-color"]').content = resolved === 'dark' ? '#123b3a' : '#0a756b';
+    document.querySelectorAll('[data-theme-mode]').forEach((button) => {
+      button.setAttribute('aria-pressed', String(button.dataset.themeMode === themeMode));
+    });
+    $('theme-toggle').title = `界面主题：${{ system: '跟随系统', light: '浅色', dark: '深色' }[themeMode]}`;
+  }
+  function closeThemeMenu() {
+    $('theme-menu').hidden = true;
+    $('theme-toggle').setAttribute('aria-expanded', 'false');
+  }
+  applyTheme();
+  if (systemTheme.addEventListener) systemTheme.addEventListener('change', () => { if (themeMode === 'system') applyTheme(); });
+  else systemTheme.addListener(() => { if (themeMode === 'system') applyTheme(); });
   const video = $('video');
   const audio = $('audio');
   const photo = $('photo');
@@ -879,6 +902,21 @@
   photoViewport.addEventListener('pointercancel', endPhotoPointer);
   addEventListener('resize', drawPhoto);
   $('import-button').addEventListener('click', importFiles);
+  $('theme-toggle').addEventListener('click', () => {
+    const opening = $('theme-menu').hidden;
+    $('theme-menu').hidden = !opening;
+    $('theme-toggle').setAttribute('aria-expanded', String(opening));
+  });
+  document.querySelectorAll('[data-theme-mode]').forEach((button) => button.addEventListener('click', () => {
+    themeMode = button.dataset.themeMode;
+    try { localStorage.setItem(themeKey, themeMode); } catch (_) { /* Keep the choice for this session. */ }
+    applyTheme();
+    closeThemeMenu();
+    $('theme-toggle').focus();
+  }));
+  document.addEventListener('click', (event) => {
+    if (!$('theme-menu').hidden && !$('theme-menu').contains(event.target) && !$('theme-toggle').contains(event.target)) closeThemeMenu();
+  });
   $('app-dialog').addEventListener('submit', (event) => {
     event.preventDefault();
     finishDialog($('dialog-input').classList.contains('hidden') ? true : $('dialog-input').value);
@@ -928,8 +966,9 @@
   });
   $('scrim').addEventListener('click', () => document.body.classList.remove('library-open'));
   document.addEventListener('keydown', (event) => {
+    if (event.code === 'Escape' && !$('theme-menu').hidden) { closeThemeMenu(); $('theme-toggle').focus(); return; }
     if (event.code === 'Escape' && dialogResolve) { finishDialog(null); return; }
-    if (event.target instanceof HTMLInputElement) return;
+    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLButtonElement) return;
     if (event.code === 'Space') { event.preventDefault(); $('play').click(); }
     else if (event.code === 'ArrowRight' && selected) { if (selected.kind === 'image') adjacent(1); else activeMedia().currentTime += 5; }
     else if (event.code === 'ArrowLeft' && selected) { if (selected.kind === 'image') adjacent(-1); else activeMedia().currentTime -= 5; }

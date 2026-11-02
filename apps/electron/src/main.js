@@ -50,7 +50,8 @@ async function waitForLayout(window, layout) {
     if (await window.webContents.executeJavaScript(`document.body.classList.contains('${className}')`)) return;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  throw new Error(`${layout === 'mobile' ? '竖屏' : '横屏'}布局未激活`);
+  const state = await window.webContents.executeJavaScript('({ width: innerWidth, height: innerHeight, classes: document.body.className, theme: document.documentElement.dataset.theme })');
+  throw new Error(`${layout === 'mobile' ? '竖屏' : '横屏'}布局未激活：${JSON.stringify(state)}`);
 }
 function createWindow() {
   const smoke = process.argv.includes('--smoke-test') || uiSmoke || externalOpenSmoke;
@@ -75,6 +76,25 @@ function createWindow() {
       const result = await window.webContents.executeJavaScript(`(async () => {
         const pause = () => new Promise(resolve => setTimeout(resolve, 80));
         await pause();
+        const icon = document.querySelector('.topbar-icon img');
+        if (!icon?.complete || !icon.naturalWidth || !document.querySelector('link[rel="icon"]'))
+          throw new Error('应用图标未加载');
+        const themeButton = document.querySelector('#theme-toggle');
+        themeButton.click();
+        if (themeButton.getAttribute('aria-expanded') !== 'true') throw new Error('主题菜单未打开');
+        document.querySelector('[data-theme-mode="light"]').click();
+        if (document.documentElement.dataset.theme !== 'light' || localStorage.getItem('mediabuds-theme') !== 'light')
+          throw new Error('浅色主题未生效或未保存');
+        const lightSidebar = getComputedStyle(document.querySelector('.library-pane')).backgroundColor;
+        themeButton.click();
+        document.querySelector('[data-theme-mode="dark"]').click();
+        if (document.documentElement.dataset.theme !== 'dark' || localStorage.getItem('mediabuds-theme') !== 'dark' ||
+            getComputedStyle(document.querySelector('.library-pane')).backgroundColor === lightSidebar)
+          throw new Error('深色主题未生效');
+        themeButton.click();
+        document.querySelector('[data-theme-mode="system"]').click();
+        if (document.documentElement.dataset.theme !== (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'))
+          throw new Error('跟随系统主题未生效');
         const pane = document.querySelector('.library-pane').getBoundingClientRect();
         const tree = document.querySelector('#library-tree-content').getBoundingClientRect();
         const imports = document.querySelector('.import-actions').getBoundingClientRect();

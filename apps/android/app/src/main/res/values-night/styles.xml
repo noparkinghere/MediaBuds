@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="MediaBudsTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#123B3A</item>
+        <item name="android:navigationBarColor">#112025</item>
+    </style>
+</resources>

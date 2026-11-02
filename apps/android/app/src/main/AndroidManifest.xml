@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application android:allowBackup="false" android:label="MediaBuds" android:icon="@drawable/app_icon"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:theme="@style/MediaBudsTheme"
         android:usesCleartextTraffic="false">
         <activity android:name=".SharedUiActivity" android:exported="true" android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|keyboardHidden">

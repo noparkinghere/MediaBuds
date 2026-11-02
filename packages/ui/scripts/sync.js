@@ -7,7 +7,7 @@ const targets = [
   'apps/android/app/src/main/assets/ui',
   'apps/harmony/entry/src/main/resources/rawfile/ui'
 ];
-const files = ['index.html', 'style.css', 'app.js', 'mobile-bridge.js'];
+const files = ['index.html', 'style.css', 'app.js', 'mobile-bridge.js', 'app-icon.png'];
 let stale = false;
 for (const target of targets) {
   const directory = path.join(root, target);

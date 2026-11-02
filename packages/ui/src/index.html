@@ -6,13 +6,24 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://mediabuds.local mediabuds:; media-src 'self' https://mediabuds.local mediabuds: blob:; connect-src 'self' mediabuds:; object-src 'none'; base-uri 'none'">
   <meta name="theme-color" content="#101318">
   <title>MediaBuds</title>
+  <link rel="icon" type="image/png" href="app-icon.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <div class="shell">
+    <header class="app-topbar">
+      <div class="topbar-brand"><span class="topbar-icon"><img src="app-icon.png" alt=""></span><strong>MediaBuds</strong><span class="topbar-subtitle">本地媒体伴侣</span></div>
+      <div class="topbar-actions"><span class="topbar-status"><i></i> 离线可用</span><button id="theme-toggle" class="theme-toggle" type="button" aria-label="切换界面主题" aria-haspopup="true" aria-expanded="false" aria-controls="theme-menu" title="切换界面主题">◐ <span>主题</span></button></div>
+      <div id="theme-menu" class="theme-menu" role="group" aria-label="界面主题" hidden>
+        <span class="theme-menu-title">界面主题</span>
+        <button type="button" data-theme-mode="system" aria-pressed="false">◐ 跟随系统</button>
+        <button type="button" data-theme-mode="light" aria-pressed="false">☀ 浅色</button>
+        <button type="button" data-theme-mode="dark" aria-pressed="false">☾ 深色</button>
+      </div>
+    </header>
     <aside id="library-pane" class="library-pane">
       <header class="library-header">
-        <div class="brand"><span class="brand-mark">▶</span><span><strong>MediaBuds</strong><small>本地媒体伴侣</small></span></div>
+        <div class="library-brand"><small>MEDIA LIBRARY</small><strong>媒体资料库</strong></div>
         <button id="close-library" class="icon-button close-library" title="关闭播放列表" aria-label="关闭播放列表">✕</button>
       </header>
       <div class="search-wrap"><span>⌕</span><input id="search" type="search" placeholder="搜索文件名" aria-label="搜索媒体"></div>
@@ -44,7 +55,7 @@
       </header>
       <div class="stage-wrap">
         <div id="stage" class="stage empty">
-          <div id="welcome" class="welcome"><div class="welcome-orbit"><span>▶</span></div><h2>让喜欢的声音和画面<br>留在身边</h2><p>导入本地音乐、视频或图片，随时欣赏。</p><button id="welcome-import" class="primary-button" type="button">选择本地文件</button></div>
+          <div id="welcome" class="welcome"><div class="welcome-orbit"><img src="app-icon.png" alt=""></div><h2>让喜欢的声音和画面<br>留在身边</h2><p>导入本地音乐、视频或图片，随时欣赏。</p><button id="welcome-import" class="primary-button" type="button">选择本地文件</button></div>
           <div id="audio-art" class="audio-art hidden"><div class="audio-disc"><span>♫</span></div><span>NOW PLAYING</span></div>
           <video id="video" class="hidden" playsinline preload="metadata"></video>
           <audio id="audio" preload="metadata"></audio>

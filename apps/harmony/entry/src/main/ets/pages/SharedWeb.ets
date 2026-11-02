@@ -410,6 +410,7 @@ struct SharedWeb {
     Column() {
       Web({ src: $rawfile('ui/index.html'), controller: this.controller })
         .javaScriptAccess(true)
+        .domStorageAccess(true)
         .javaScriptProxy({ object: this.bridge, name: 'MediaBudsNative', methodList: ['invoke'], controller: this.controller })
         .onInterceptRequest((event: OnInterceptRequestEvent) => this.mediaResponse(event))
         .width('100%').height('100%')
