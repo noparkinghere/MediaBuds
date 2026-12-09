@@ -4,10 +4,16 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.database.Cursor;
+import android.graphics.Bitmap;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.provider.DocumentsContract;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -15,6 +21,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -31,6 +38,9 @@ public final class SharedUiActivity extends Activity {
     private static final int EXPORT_PLAYLIST = 43;
     private static final int IMPORT_PLAYLIST = 44;
     private WebView webView;
+    private FrameLayout content;
+    private View fullscreenView;
+    private WebChromeClient.CustomViewCallback fullscreenCallback;
     private JSONArray items;
     private JSONArray playlists;
     private int pendingImportId;
@@ -52,7 +62,32 @@ public final class SharedUiActivity extends Activity {
         settings.setAllowContentAccess(false);
         settings.setDomStorageEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
-        webView.setWebChromeClient(new WebChromeClient());
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override public Bitmap getDefaultVideoPoster() {
+                return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+            }
+
+            @Override public void onShowCustomView(View view, CustomViewCallback callback) {
+                if (fullscreenView != null) {
+                    callback.onCustomViewHidden();
+                    return;
+                }
+                fullscreenView = view;
+                fullscreenCallback = callback;
+                content.addView(view, fullSize());
+                webView.setVisibility(View.INVISIBLE);
+                setFullscreenBars(true);
+            }
+
+            @Override public void onHideCustomView() {
+                if (fullscreenView == null) return;
+                content.removeView(fullscreenView);
+                fullscreenView = null;
+                fullscreenCallback = null;
+                webView.setVisibility(View.VISIBLE);
+                setFullscreenBars(false);
+            }
+        });
         webView.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return !request.getUrl().toString().startsWith("file:///android_asset/ui/");
@@ -68,8 +103,39 @@ public final class SharedUiActivity extends Activity {
             }
         });
         webView.addJavascriptInterface(new Bridge(), "MediaBudsNative");
-        setContentView(webView);
+        content = new FrameLayout(this);
+        content.setBackgroundColor(0xff101318);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            getWindow().setDecorFitsSystemWindows(false);
+            content.setOnApplyWindowInsetsListener((view, insets) -> {
+                int types = WindowInsets.Type.displayCutout();
+                if (fullscreenView == null) types |= WindowInsets.Type.systemBars() | WindowInsets.Type.ime();
+                android.graphics.Insets safeArea = insets.getInsets(types);
+                view.setPadding(safeArea.left, safeArea.top, safeArea.right, safeArea.bottom);
+                return insets;
+            });
+        }
+        content.addView(webView, fullSize());
+        setContentView(content);
         webView.loadUrl("file:///android_asset/ui/index.html");
+    }
+
+    private static FrameLayout.LayoutParams fullSize() {
+        return new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
+    }
+
+    private void setFullscreenBars(boolean fullscreen) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController controller = content.getWindowInsetsController();
+            if (controller != null) {
+                if (fullscreen) {
+                    controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    controller.hide(WindowInsets.Type.systemBars());
+                } else controller.show(WindowInsets.Type.systemBars());
+            }
+            content.requestApplyInsets();
+        } else if (fullscreen) getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
     }
 
     private void acceptExternalIntent(Intent intent) {
@@ -416,7 +482,28 @@ public final class SharedUiActivity extends Activity {
     }
     @Override public void onConfigurationChanged(Configuration configuration) { super.onConfigurationChanged(configuration); }
     @Override public void onBackPressed() {
-        webView.evaluateJavascript("(() => { const dialog = document.getElementById('dialog-backdrop'); if (dialog && !dialog.classList.contains('hidden')) { document.getElementById('dialog-cancel').click(); return true; } if (document.body.classList.contains('library-open')) { document.body.classList.remove('library-open'); return true; } return false; })()", (handled) -> {
+        if (fullscreenCallback != null) {
+            fullscreenCallback.onCustomViewHidden();
+            return;
+        }
+        webView.evaluateJavascript("""
+                (() => {
+                    const dialog = document.getElementById('dialog-backdrop');
+                    if (dialog && !dialog.classList.contains('hidden')) {
+                        document.getElementById('dialog-cancel').click();
+                        return true;
+                    }
+                    if (document.body.classList.contains('media-focus')) {
+                        document.getElementById('back-to-library').click();
+                        return true;
+                    }
+                    if (document.body.classList.contains('library-open')) {
+                        document.body.classList.remove('library-open');
+                        return true;
+                    }
+                    return false;
+                })()
+                """, (handled) -> {
             if (!"true".equals(handled)) SharedUiActivity.super.onBackPressed();
         });
     }

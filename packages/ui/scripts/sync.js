@@ -7,7 +7,7 @@ const targets = [
   'apps/android/app/src/main/assets/ui',
   'apps/harmony/entry/src/main/resources/rawfile/ui'
 ];
-const files = ['index.html', 'style.css', 'app.js', 'mobile-bridge.js', 'app-icon.png'];
+const files = fs.readdirSync(source).filter((file) => /\.(html|css|js|png)$/.test(file));
 let stale = false;
 for (const target of targets) {
   const directory = path.join(root, target);

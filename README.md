@@ -6,9 +6,11 @@ MediaBuds 是离线本地媒体伴侣，支持音频、视频和图片。Windows
 
 - 从本机导入音频、视频和图片，或递归导入整个文件夹；按名称搜索、按类型筛选。
 - 在侧栏中创建、保存、删除播放列表；内置收藏列表。播放列表保存在各端本地存储中，重启后仍可使用。
-- 关闭当前播放只停止并清空当前播放器，不从媒体库或播放列表删除条目。每次导入文件或文件夹会建立「当前播放列表」「当前播放列表 2」等新列表；导入文件夹时隐藏所选根目录，根目录文件排在子目录前，保留多级目录和空目录。右键或长按播放列表、目录、文件可重命名、导出或移除；列表底部可一键清空全部播放列表。重命名仅改变该播放列表中的显示名称，不更改原始文件。`.mbplaylist` 文件可重新导入，导入时会匹配当前媒体库中仍可访问的文件。
-- 播放、暂停、上一项、下一项、进度跳转、音量、速度、视频全屏。
-- 图片可适应窗口、按原始大小查看、缩放、旋转、全屏、左右切换及按 3/5/8/12 秒播放幻灯片。单击列表预览，双击播放；从系统文件直接打开时隐藏侧栏，关闭当前媒体后恢复侧栏。设计取舍见 [图片浏览调研](docs/image-viewer-research.md)。
+- 导入文件会加入默认播放列表。导入文件夹会创建新的播放列表，根目录文件排在子目录前，并保留多级目录和空目录。右键或长按列表条目可管理显示名称、导出或移除条目。`.mbplaylist` 文件可重新导入，导入时会匹配媒体库中可访问的文件。
+- 直接启动进入媒体库。列表单击预览，双击或从系统打开文件进入专注视图。返回媒体库会结束当前播放或浏览。
+- 视频使用铺满窗口的画布和透明渐变浮层。播放时自动收起浮层，移动鼠标或轻点恢复，可调节进度、音量与倍速，也可全屏。交互参考 [VLC 极简模式](https://github.com/videolan/vlc/blob/master/modules/gui/qt/qt.cpp)。
+- 音频显示曲目名称、播放状态、同类队列与下一首，播放队列结束时停止。交互参考 [Amberol](https://apps.gnome.org/Amberol/)。
+- 图片支持适应窗口、原始大小、滚轮或双指缩放、拖拽、旋转、全屏、左右切换和 3/5/8/12 秒幻灯片。交互参考 [Loupe](https://apps.gnome.org/Loupe/) 和 [图片浏览调研](docs/image-viewer-research.md)。
 - 媒体字节按 Range 请求分段读取，支持大文件拖动进度。
 - 完全本地运行，无账号和服务器。Windows 和 Android 媒体库保存原文件引用；鸿蒙将导入文件复制到应用私有目录。移除媒体库项目不会删除 Windows 或 Android 原文件。
 - 顶部主题菜单可选择跟随系统、浅色或深色；选择保存在当前设备上。媒体搜索、筛选、播放列表和导入功能位于侧边栏。
@@ -35,6 +37,8 @@ npm run build:harmony
 
 `npm run build:all` 顺序执行共享检查和三端构建。产物位于 `release/Windows/`、`release/Android/`、`release/HarmonyOS/`。Android 构建生成调试签名 APK；鸿蒙构建生成未签名 HAP，需要按目标设备要求签名后安装。
 
-`packages/ui/src/` 是唯一的界面编辑位置；修改后运行 `npm run sync:ui`。`packages/core/` 保存可共用的媒体类型与 Range 规则；`apps/electron/`、`apps/android/`、`apps/harmony/` 是三个原生外壳。
+`packages/ui/src/` 是共享界面源码。媒体库和视图路由位于 `app.js`，`video-view.js`、`audio-view.js` 和 `image-view.js` 分别管理三种媒体的视图生命周期，音视频复用 `media-transport.js` 的播放控件。修改后运行 `npm run sync:ui` 同步三端资源。
+
+`packages/core/` 保存共用的媒体类型与 Range 规则。`apps/electron/`、`apps/android/`、`apps/harmony/` 是原生外壳。
 
 `assets/app_icon.png` 是唯一的应用图标原图。修改原图后运行 `python scripts/generate-app-icon.py` 生成各端图标和界面图标，再运行 `npm run sync:ui` 同步界面资源。

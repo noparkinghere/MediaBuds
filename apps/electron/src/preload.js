@@ -4,6 +4,7 @@ function call(method, ...args) { return ipcRenderer.invoke('mediabuds:' + method
   return result;
 }); }
 contextBridge.exposeInMainWorld('mediaBuds', {
+  ...(process.platform === 'win32' && { windowAction: (action) => call('windowAction', action) }),
   list: () => call('list'),
   takePendingOpen: () => call('takePendingOpen'),
   onExternalOpen: (callback) => {

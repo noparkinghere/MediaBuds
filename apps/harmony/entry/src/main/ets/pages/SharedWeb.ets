@@ -61,6 +61,7 @@ class NativeBridge {
 @Component
 struct SharedWeb {
   private controller: webview.WebviewController = new webview.WebviewController();
+  private fullscreenHandler: FullScreenExitHandler | null = null;
   private bridge: NativeBridge = new NativeBridge((message: string) => this.handle(message));
   private data: preferences.Preferences | null = null;
   private items: Array<MediaItem> = [];
@@ -350,8 +351,15 @@ struct SharedWeb {
       } else if (url.endsWith('/ui/style.css')) {
         response.setResponseData($rawfile('ui/style.css'));
         response.setResponseMimeType('text/css');
+      } else if (url.endsWith('/ui/media-views.css')) {
+        response.setResponseData($rawfile('ui/media-views.css'));
+        response.setResponseMimeType('text/css');
       } else if (url.endsWith('/ui/mobile-bridge.js')) {
         response.setResponseData($rawfile('ui/mobile-bridge.js'));
+        response.setResponseMimeType('application/javascript');
+      } else if (url.endsWith('/ui/media-transport.js') || url.endsWith('/ui/video-view.js') ||
+        url.endsWith('/ui/audio-view.js') || url.endsWith('/ui/image-view.js')) {
+        response.setResponseData($rawfile('ui/' + url.substring(url.lastIndexOf('/') + 1)));
         response.setResponseMimeType('application/javascript');
       } else if (url.endsWith('/ui/app.js')) {
         response.setResponseData($rawfile('ui/app.js'));
@@ -406,6 +414,12 @@ struct SharedWeb {
     }
   }
 
+  onBackPress(): boolean {
+    if (!this.fullscreenHandler) return false;
+    this.fullscreenHandler.exitFullScreen();
+    return true;
+  }
+
   build() {
     Column() {
       Web({ src: $rawfile('ui/index.html'), controller: this.controller })
@@ -413,6 +427,8 @@ struct SharedWeb {
         .domStorageAccess(true)
         .javaScriptProxy({ object: this.bridge, name: 'MediaBudsNative', methodList: ['invoke'], controller: this.controller })
         .onInterceptRequest((event: OnInterceptRequestEvent) => this.mediaResponse(event))
+        .onFullScreenEnter((event) => { this.fullscreenHandler = event.handler; })
+        .onFullScreenExit(() => { this.fullscreenHandler = null; })
         .width('100%').height('100%')
     }.width('100%').height('100%')
   }

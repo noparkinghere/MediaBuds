@@ -57,8 +57,9 @@ function createWindow() {
   const smoke = process.argv.includes('--smoke-test') || uiSmoke || externalOpenSmoke;
   const window = new BrowserWindow({
     show: !smoke, width: 1240, height: 800, minWidth: 320, minHeight: 300,
+    frame: process.platform !== 'win32',
     backgroundColor: '#101318', title: 'MediaBuds', icon: path.join(__dirname, '..', 'assets', 'app.png'),
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: !externalOpenSmoke }
   });
   mainWindow = window;
   window.on('closed', () => { if (mainWindow === window) mainWindow = null; });
@@ -102,6 +103,11 @@ function createWindow() {
         const heading = document.querySelector('.playlist-heading .playlist-toggle');
         if (!heading || heading.tagName === 'BUTTON' || !document.querySelector('#library-tree-content').getBoundingClientRect().height)
           throw new Error('媒体播放列表顶层不应折叠');
+        for (const row of document.querySelectorAll('.media-section-toggle, .playlist-chip')) {
+          const rect = row.getBoundingClientRect();
+          if (rect.left - tree.left > 1 || tree.right - rect.right > 8 || rect.height > 36)
+            throw new Error('媒体库顶层行未占满可用宽度或间距过大');
+        }
         const defaultChip = document.querySelector('.playlist-chip[title="默认播放列表"]');
         if (!defaultChip || [...document.querySelectorAll('.playlist-chip')].some(item => item.textContent.includes('收藏')))
           throw new Error('默认播放列表或收藏层级错误');
@@ -322,6 +328,15 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
     } catch (_) { return new Response('Not found', { status: 404 }); }
   });
   handle('list', () => store.list());
+  ipcMain.handle('mediabuds:windowAction', (event, action) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (!window || window !== mainWindow) return;
+    if (action === 'minimize') window.minimize();
+    else if (action === 'maximize') {
+      if (window.isMaximized()) window.unmaximize();
+      else window.maximize();
+    } else if (action === 'close') window.close();
+  });
   handle('takePendingOpen', () => {
     const sources = [...pendingOpenPaths];
     pendingOpenPaths.clear();

@@ -1,0 +1,112 @@
+(() => {
+  function formatTime(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+    const total = Math.floor(seconds);
+    const minutes = Math.floor(total / 60);
+    const rest = String(total % 60).padStart(2, '0');
+    return minutes >= 60 ? `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
+  }
+
+  window.createMediaTransport = (media, controls, { adjacent, notify }) => {
+    controls.append(document.getElementById('av-controls-template').content.cloneNode(true));
+    const action = (name) => controls.querySelector(`[data-action="${name}"]`);
+    const seek = controls.querySelector('[data-input="seek"]');
+    const volume = controls.querySelector('[data-input="volume"]');
+    const current = controls.querySelector('[data-time="current"]');
+    const duration = controls.querySelector('[data-time="duration"]');
+    const speeds = [1, 1.25, 1.5, 2, 0.75];
+    let speed = 0;
+    let generation = 0;
+
+    function updateTime() {
+      const seekable = Number.isFinite(media.duration) && media.duration > 0;
+      seek.disabled = !seekable;
+      seek.value = seekable ? Math.round(media.currentTime / media.duration * 1000) : 0;
+      current.textContent = formatTime(media.currentTime);
+      duration.textContent = formatTime(media.duration);
+    }
+    function updatePlay() {
+      const label = media.paused ? '播放' : '暂停';
+      action('play').textContent = media.paused ? '▶' : 'Ⅱ';
+      action('play').title = label;
+      action('play').setAttribute('aria-label', label);
+    }
+    async function play() {
+      if (!media.hasAttribute('src')) return;
+      const request = generation;
+      try { await media.play(); }
+      catch (error) {
+        if (request === generation && error.name !== 'AbortError' && !media.error)
+          notify('无法开始播放，请使用播放按钮重试');
+      }
+    }
+    function toggle() {
+      if (media.paused) play();
+      else media.pause();
+    }
+    function shiftTime(seconds) {
+      if (!seek.disabled) media.currentTime = Math.max(0, Math.min(media.duration, media.currentTime + seconds));
+    }
+    for (const event of ['timeupdate', 'durationchange', 'emptied']) media.addEventListener(event, updateTime);
+    for (const event of ['play', 'pause', 'ended', 'emptied']) media.addEventListener(event, updatePlay);
+    media.addEventListener('ended', () => { if (media.ended) adjacent(1, true, true); });
+    media.addEventListener('error', () => {
+      if (media.hasAttribute('src') && media.error) notify('该文件无法播放，请检查编码或原文件位置');
+    });
+    media.addEventListener('volumechange', () => {
+      volume.value = media.volume * 100;
+      const label = media.muted ? '取消静音' : '静音';
+      action('mute').textContent = media.muted ? '已静音' : '音量';
+      action('mute').title = label;
+      action('mute').setAttribute('aria-label', label);
+      action('mute').setAttribute('aria-pressed', String(media.muted));
+    });
+    action('play').addEventListener('click', toggle);
+    action('previous').addEventListener('click', () => adjacent(-1, true));
+    action('next').addEventListener('click', () => adjacent(1, true));
+    action('mute').addEventListener('click', () => { media.muted = !media.muted; });
+    action('speed').addEventListener('click', () => {
+      speed = (speed + 1) % speeds.length;
+      media.playbackRate = speeds[speed];
+      action('speed').textContent = `${speeds[speed]}×`;
+      action('speed').setAttribute('aria-label', `播放速度 ${speeds[speed]} 倍`);
+    });
+    seek.addEventListener('input', () => {
+      if (!seek.disabled) media.currentTime = Number(seek.value) / 1000 * media.duration;
+    });
+    volume.addEventListener('input', () => {
+      media.volume = Number(volume.value) / 100;
+      media.muted = false;
+    });
+
+    return {
+      load(url) {
+        media.defaultPlaybackRate = speeds[speed];
+        media.src = url;
+      },
+      clear() {
+        generation++;
+        media.pause();
+        media.removeAttribute('src');
+        media.load();
+        updateTime();
+        updatePlay();
+      },
+      play, toggle, shiftTime,
+      rewind() {
+        media.pause();
+        if (media.readyState) media.currentTime = 0;
+      },
+      updateQueue(index, count) {
+        action('previous').disabled = action('next').disabled = index < 0 || count < 2;
+      },
+      keydown(event) {
+        if (event.code === 'Space') toggle();
+        else if (event.code === 'ArrowLeft') shiftTime(-5);
+        else if (event.code === 'ArrowRight') shiftTime(5);
+        else return false;
+        return true;
+      }
+    };
+  };
+})();

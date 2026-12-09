@@ -24,10 +24,6 @@
   applyTheme();
   if (systemTheme.addEventListener) systemTheme.addEventListener('change', () => { if (themeMode === 'system') applyTheme(); });
   else systemTheme.addListener(() => { if (themeMode === 'system') applyTheme(); });
-  const video = $('video');
-  const audio = $('audio');
-  const photo = $('photo');
-  const photoViewport = $('photo-viewport');
   let records = [];
   let playlists = [];
   let activeList = 'default';
@@ -37,7 +33,6 @@
   let filter = 'all';
   let mediaExpanded = true;
   const expandedListIds = new Set();
-  let playing = false;
   let toastTimer;
   let dialogResolve = null;
   let layout = null;
@@ -47,17 +42,106 @@
   let mediaReady = Promise.resolve(false);
   let lastPlaylistClick = null;
   const nameSort = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
-  const speeds = [1, 1.25, 1.5, 2, 0.75];
-  let speedIndex = 0;
-  const slideIntervals = [3, 5, 8, 12];
-  let slideIntervalIndex = 1;
-  let slideTimer = null;
-  let photoScale = null;
-  let photoRotation = 0;
-  let photoPan = { x: 0, y: 0 };
-  const photoPointers = new Map();
-  let photoGesture = null;
 
+  const pane = document.querySelector('.player-pane');
+  const actions = { adjacent, fullscreen: toggleFullscreen, notify };
+  const views = {
+    video: window.createVideoView($('video-view'), actions),
+    audio: window.createAudioView($('audio-view'), actions),
+    image: window.createImageView($('image-view'), actions)
+  };
+  let activeView = null;
+  let focused = false;
+  let selectionRequest = 0;
+
+  async function toggleFullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else {
+        setFocused(true);
+        if (document.fullscreenEnabled) await document.body.requestFullscreen();
+      }
+    } catch (_) { notify('当前设备无法切换全屏'); }
+  }
+  function setFocused(value) {
+    focused = value;
+    document.body.classList.toggle('media-focus', value);
+    if (value) {
+      document.body.classList.remove('library-open');
+      document.body.classList.add('library-collapsed');
+      $('back-to-library').classList.remove('hidden');
+      pane.focus({ preventScroll: true });
+    } else {
+      document.body.classList.remove('library-collapsed', 'video-controls-hidden');
+      $('back-to-library').classList.add('hidden');
+    }
+  }
+  function closeCurrent() {
+    selectionSerial++;
+    selectionRequest++;
+    lastPlaylistClick = null;
+    mediaReady = Promise.resolve(false);
+    activeView?.clear();
+    activeView = null;
+    selected = null;
+    queueListId = 'all';
+    showView();
+    setFocused(false);
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    if (layout === 'mobile') document.body.classList.add('library-open');
+    updateSelectionHighlights();
+    updateFavoriteButton();
+    $('toggle-library').focus({ preventScroll: true });
+  }
+  function showView() {
+    for (const kind of Object.keys(views)) $(`${kind}-view`).hidden = selected?.kind !== kind;
+    document.body.dataset.mediaKind = selected?.kind || '';
+    $('stage').parentElement.classList.toggle('hidden', Boolean(selected));
+    for (const id of ['close-current', 'favorite-button', 'add-to-list', 'track-title'])
+      $(id).classList.toggle('hidden', !selected);
+  }
+  function queueItems() {
+    const items = queueListId === 'all' ? visibleRecords() : treeSorted(listItems(listFor(queueListId)));
+    return items.filter((item) => item.kind === selected?.kind);
+  }
+  function mediaTitle(item) { return listFor(queueListId)?.names?.[item.id] || item.name; }
+  function updateViewQueue() {
+    if (!selected || !activeView) return;
+    const queue = queueItems();
+    const index = queue.findIndex((item) => item.id === selected.id);
+    const name = mediaTitle(selected);
+    $('track-title').textContent = name;
+    $('track-title').title = name;
+    activeView.setTitle?.(name);
+    activeView.updateQueue(index, queue.length, queue[index + 1] && mediaTitle(queue[index + 1]));
+  }
+  async function select(id, { autoplay = false, focus = false, rewind = false } = {}) {
+    const item = records.find((entry) => entry.id === id);
+    if (!item) return;
+    const request = ++selectionRequest;
+    if (selected?.id !== id) {
+      const serial = ++selectionSerial;
+      activeView?.clear();
+      selected = item;
+      const view = views[item.kind];
+      activeView = view;
+      showView();
+      updateSelectionHighlights();
+      updateFavoriteButton();
+      mediaReady = api.mediaUrl(id).then((url) => {
+        if (serial !== selectionSerial) return false;
+        view.load(url, { autoplay });
+        return true;
+      }).catch((error) => {
+        if (serial === selectionSerial) notify(error.message || String(error));
+        return false;
+      });
+    } else if (rewind) activeView.rewind();
+    updateViewQueue();
+    if (focus) setFocused(true);
+    const ready = await mediaReady;
+    if (autoplay && ready && request === selectionRequest) await activeView.play();
+  }
   function notify(message) {
     $('toast').textContent = message;
     $('toast').classList.remove('hidden');
@@ -81,17 +165,9 @@
     dialogResolve = null;
     if (resolve) resolve(value);
   }
-  function formatTime(seconds) {
-    if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
-    const total = Math.floor(seconds);
-    const mins = Math.floor(total / 60);
-    const rest = String(total % 60).padStart(2, '0');
-    return mins >= 60 ? `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}:${rest}` : `${mins}:${rest}`;
-  }
   function sizeLabel(bytes) {
     return bytes >= 1073741824 ? `${(bytes / 1073741824).toFixed(1)} GB` : `${(bytes / 1048576).toFixed(1)} MB`;
   }
-  function activeMedia() { return selected?.kind === 'video' ? video : audio; }
   function listFor(id) { return playlists.find((list) => list.id === id); }
   function sorted(items) { return [...items].sort((a, b) => nameSort.compare(a.name, b.name)); }
   function treeSorted(items) {
@@ -156,7 +232,7 @@
   }
   async function savePlaylists() {
     playlists = await api.savePlaylists(playlists);
-    renderPlaylists(); renderTree(); renderList(); updateFavoriteButton();
+    renderPlaylists(); renderTree(); renderList(); updateFavoriteButton(); updateViewQueue();
   }
   function updateFavoriteButton() {
     const favorite = !!selected && listFor('favorites')?.mediaIds.includes(selected.id);
@@ -226,7 +302,7 @@
     if (!visible.length) {
       const empty = document.createElement('div');
       empty.className = 'list-empty';
-      empty.textContent = records.length ? '没有找到匹配的媒体' : '媒体库还是空的，导入文件开始播放。';
+      empty.textContent = records.length ? '没有找到匹配的媒体' : '暂无媒体文件';
       list.append(empty);
       return;
     }
@@ -254,9 +330,7 @@
         const key = `all:${item.id}`;
         const doubleClick = lastPlaylistClick?.id === key && now - lastPlaylistClick.at < 500;
         lastPlaylistClick = doubleClick ? null : { id: key, at: now };
-        if (doubleClick) { select(item.id, true); return; }
-        if (selected?.id === item.id && item.kind !== 'image') { activeMedia().pause(); activeMedia().currentTime = 0; }
-        select(item.id, false);
+        select(item.id, { autoplay: doubleClick && item.kind !== 'image', focus: doubleClick, rewind: !doubleClick });
       });
       bindContextMenu(button, () => libraryActions(item));
       list.append(button);
@@ -280,7 +354,7 @@
     if (!items.length && !(list?.folders || []).length) {
       const empty = document.createElement('div');
       empty.className = 'list-empty';
-      empty.textContent = '当前播放列表为空，可在媒体条目上右击或用上方 ＋ 加入。';
+      empty.textContent = '暂无条目';
       target.append(empty);
       return;
     }
@@ -314,12 +388,7 @@
           const key = `${list.id}:${item.id}`;
           const doubleClick = lastPlaylistClick?.id === key && now - lastPlaylistClick.at < 500;
           lastPlaylistClick = doubleClick ? null : { id: key, at: now };
-          if (doubleClick) { select(item.id, true); return; }
-          if (selected?.id === item.id && item.kind !== 'image') {
-            activeMedia().pause();
-            activeMedia().currentTime = 0;
-          }
-          select(item.id, false);
+          select(item.id, { autoplay: doubleClick && item.kind !== 'image', focus: doubleClick, rewind: !doubleClick });
         });
         bindContextMenu(button, () => fileActions(list.id, item.id));
         parent.append(button);
@@ -372,145 +441,13 @@
     }
     if (!listFor(activeList)) activeList = 'default';
     for (const id of expandedListIds) if (!listFor(id)) expandedListIds.delete(id);
-    if (selected) selected = records.find((item) => item.id === selected.id) || null;
+    if (selected) {
+      const item = records.find((entry) => entry.id === selected.id);
+      if (item) selected = item;
+      else closeCurrent();
+    }
+    updateViewQueue();
     renderPlaylists(); renderList(); renderTree(); updateFavoriteButton();
-  }
-  function updatePlayButton() {
-    $('play').textContent = playing ? 'Ⅱ' : '▶';
-    $('play').style.paddingLeft = playing ? '0' : '4px';
-    $('play').title = selected?.kind === 'image' ? (playing ? '暂停幻灯片' : '播放幻灯片') : '播放或暂停';
-  }
-  function stopSlideshow() {
-    clearInterval(slideTimer);
-    slideTimer = null;
-    if (selected?.kind === 'image') { playing = false; updatePlayButton(); }
-  }
-  function startSlideshow() {
-    if (selected?.kind !== 'image') return;
-    const current = listFor(queueListId);
-    const images = (queueListId === 'all' ? visibleRecords() : treeSorted(listItems(current))).filter((item) => item.kind === 'image');
-    if (images.length < 2) { stopSlideshow(); notify('幻灯片至少需要两张图片'); return; }
-    stopSlideshow();
-    playing = true;
-    updatePlayButton();
-    slideTimer = setInterval(() => adjacent(1, true), slideIntervals[slideIntervalIndex] * 1000);
-  }
-  function fittedPhotoScale() {
-    if (!photo.naturalWidth || !photo.naturalHeight) return 1;
-    const rotated = photoRotation % 180 !== 0;
-    const width = rotated ? photo.naturalHeight : photo.naturalWidth;
-    const height = rotated ? photo.naturalWidth : photo.naturalHeight;
-    return Math.min((photoViewport.clientWidth - 28) / width, (photoViewport.clientHeight - 28) / height, 1);
-  }
-  function drawPhoto() {
-    if (!photo.naturalWidth || !photo.naturalHeight) return;
-    const scale = photoScale ?? fittedPhotoScale();
-    photo.style.width = `${photo.naturalWidth}px`;
-    photo.style.height = `${photo.naturalHeight}px`;
-    photo.style.transform = `translate(-50%, -50%) translate(${photoPan.x}px, ${photoPan.y}px) rotate(${photoRotation}deg) scale(${scale})`;
-    $('photo-scale').textContent = photoScale === null ? '适应窗口' : `${Math.round(scale * 100)}%`;
-    $('track-detail').textContent = `${photo.naturalWidth} × ${photo.naturalHeight} · ${sizeLabel(selected.size)}`;
-  }
-  function setPhotoScale(scale, resetPan = true) {
-    photoScale = scale === null ? null : Math.max(0.05, Math.min(8, scale));
-    if (resetPan) photoPan = { x: 0, y: 0 };
-    drawPhoto();
-  }
-  function resetMedia() {
-    stopSlideshow();
-    for (const media of [video, audio]) {
-      media.pause();
-      media.removeAttribute('src');
-      media.load();
-    }
-    photo.removeAttribute('src');
-    photoScale = null;
-    photoRotation = 0;
-    photoPan = { x: 0, y: 0 };
-    playing = false;
-    updatePlayButton();
-    $('seek').value = 0;
-    $('current-time').textContent = '0:00';
-    $('duration').textContent = '0:00';
-  }
-  function closeCurrent() {
-    selectionSerial++;
-    mediaReady = Promise.resolve(false);
-    resetMedia();
-    selected = null;
-    queueListId = 'all';
-    $('welcome').classList.remove('hidden');
-    $('stage').classList.add('empty');
-    $('audio-art').classList.add('hidden');
-    video.classList.add('hidden');
-    photoViewport.classList.add('hidden');
-    document.body.classList.remove('view-image');
-    $('photo-toolbar').classList.add('hidden');
-    $('slide-interval').classList.add('hidden');
-    $('fullscreen-button').classList.add('hidden');
-    $('close-current').classList.add('hidden');
-    $('favorite-button').classList.add('hidden');
-    $('add-to-list').classList.add('hidden');
-    $('track-kind').textContent = '准备好播放';
-    $('track-title').textContent = '选择音乐、视频或图片';
-    $('track-detail').textContent = '支持从设备上的文件导入';
-    $('stage-label').textContent = '媒体伴侣';
-    document.body.classList.remove('library-collapsed');
-    if (layout === 'mobile') document.body.classList.add('library-open');
-    renderList(); renderTree(); updateFavoriteButton();
-  }
-  async function select(id, autoplay = false, closeLibrary = true) {
-    const item = records.find((entry) => entry.id === id);
-    if (!item) return;
-    const serial = selected?.id !== id ? ++selectionSerial : selectionSerial;
-    if (selected?.id === id && item.kind === 'image' && !autoplay) stopSlideshow();
-    if (selected?.id !== id) {
-      resetMedia();
-      selected = item;
-      $('welcome').classList.add('hidden');
-      $('stage').classList.remove('empty');
-      $('audio-art').classList.toggle('hidden', item.kind !== 'audio');
-      video.classList.toggle('hidden', item.kind !== 'video');
-      photoViewport.classList.toggle('hidden', item.kind !== 'image');
-      document.body.classList.toggle('view-image', item.kind === 'image');
-      $('photo-toolbar').classList.toggle('hidden', item.kind !== 'image');
-      $('slide-interval').classList.toggle('hidden', item.kind !== 'image');
-      photo.alt = item.name;
-      $('fullscreen-button').classList.toggle('hidden', item.kind === 'audio');
-      $('close-current').classList.remove('hidden');
-      $('favorite-button').classList.remove('hidden');
-      $('add-to-list').classList.remove('hidden');
-      $('track-kind').textContent = item.kind === 'video' ? 'VIDEO' : item.kind === 'image' ? 'PHOTO' : 'AUDIO';
-      $('stage-label').textContent = item.kind === 'image' ? '正在浏览' : '正在播放';
-      $('track-title').textContent = listFor(queueListId)?.names?.[id] || item.name;
-      $('track-detail').textContent = `${sizeLabel(item.size)} · 保存在本地设备`;
-      mediaReady = api.mediaUrl(id).then((url) => {
-        if (serial !== selectionSerial) return false;
-        if (item.kind === 'image') {
-          photo.src = url;
-          return true;
-        }
-        const media = activeMedia();
-        if (item.kind === 'video' && !autoplay) media.addEventListener('loadedmetadata', () => {
-          if (serial !== selectionSerial || !media.paused) return;
-          try { media.currentTime = Number.isFinite(media.duration) ? Math.min(0.01, media.duration) : 0.01; }
-          catch (_) { /* Some media cannot seek until more data is loaded. */ }
-        }, { once: true });
-        media.src = url;
-        media.volume = Number($('volume').value) / 100;
-        media.playbackRate = speeds[speedIndex];
-        return true;
-      }).catch((error) => { notify(error.message || String(error)); return false; });
-      updateSelectionHighlights();
-      updateFavoriteButton();
-    }
-    if (closeLibrary && autoplay) document.body.classList.remove('library-open');
-    if (autoplay && layout === 'desktop') document.body.classList.add('library-collapsed');
-    const ready = await mediaReady;
-    if (autoplay && ready && serial === selectionSerial) {
-      if (item.kind === 'image') { startSlideshow(); return; }
-      try { await activeMedia().play(); } catch (error) { notify('无法播放此文件；请检查系统是否支持该编码'); }
-    }
   }
   async function importFiles() {
     try {
@@ -523,7 +460,7 @@
         queueListId = 'default';
         setMediaExpanded(false);
         await savePlaylists();
-        await select(added[0].id, false);
+        await select(added[0].id);
         notify(`已导入 ${added.length} 个文件`);
       }
     } catch (error) { notify(error.message || String(error)); }
@@ -549,7 +486,7 @@
     queueListId = id;
     setMediaExpanded(false);
     await savePlaylists();
-    if (items.length) await select(items[0].id, false);
+    if (items.length) await select(items[0].id);
   }
   async function importFolder() {
     try {
@@ -656,7 +593,6 @@
     if (!clean) { notify('请输入文件名称'); return; }
     if (!list.names) list.names = {};
     if (clean === item.name) delete list.names[mediaId]; else list.names[mediaId] = clean;
-    if (selected?.id === mediaId && queueListId === listId) $('track-title').textContent = clean;
     await savePlaylists();
   }
   async function removeFolder(listId, folder) {
@@ -813,13 +749,12 @@
       await refresh();
     } catch (error) { notify(error.message || String(error)); }
   }
-  function adjacent(step, autoplay = selected?.kind !== 'image' || playing) {
-    const current = listFor(queueListId);
-    const items = queueListId === 'all' ? visibleRecords() : treeSorted(listItems(current));
-    const list = selected?.kind === 'image' ? items.filter((item) => item.kind === 'image') : items;
-    if (!list.length) return;
-    const index = list.findIndex((item) => item.id === selected?.id);
-    select(list[(index + step + list.length) % list.length].id, autoplay, false);
+
+  function adjacent(step, autoplay, stopAtEnd = false) {
+    const queue = queueItems();
+    const index = queue.findIndex((item) => item.id === selected?.id);
+    if (index < 0 || queue.length < 2 || (stopAtEnd && index === queue.length - 1)) return;
+    select(queue[(index + step + queue.length) % queue.length].id, { autoplay });
   }
   function updateLayout() {
     const ratio = innerWidth / Math.max(innerHeight, 1);
@@ -832,75 +767,6 @@
       if (next === 'mobile' && !selected) document.body.classList.add('library-open');
     }
   }
-  for (const media of [video, audio]) {
-    media.addEventListener('play', () => { playing = true; updatePlayButton(); });
-    media.addEventListener('pause', () => { playing = false; updatePlayButton(); });
-    media.addEventListener('timeupdate', () => {
-      if (media !== activeMedia()) return;
-      $('current-time').textContent = formatTime(media.currentTime);
-      $('seek').value = Number.isFinite(media.duration) && media.duration ? Math.round(media.currentTime / media.duration * 1000) : 0;
-    });
-    media.addEventListener('loadedmetadata', () => { $('duration').textContent = formatTime(media.duration); });
-    media.addEventListener('ended', () => adjacent(1));
-    media.addEventListener('error', () => { if (selected && media === activeMedia()) notify('该文件无法播放，可能是不支持的编码或原文件已移动'); });
-  }
-  photo.addEventListener('load', () => {
-    if (selected?.kind === 'image') drawPhoto();
-  });
-  photo.addEventListener('error', () => {
-    if (selected?.kind === 'image') { stopSlideshow(); notify('图片无法显示；请检查格式、文件或设备解码支持'); }
-  });
-  $('photo-fit').addEventListener('click', () => setPhotoScale(null));
-  $('photo-actual').addEventListener('click', () => setPhotoScale(1));
-  $('photo-zoom-in').addEventListener('click', () => setPhotoScale((photoScale ?? fittedPhotoScale()) * 1.25, false));
-  $('photo-zoom-out').addEventListener('click', () => setPhotoScale((photoScale ?? fittedPhotoScale()) / 1.25, false));
-  $('photo-rotate').addEventListener('click', () => { photoRotation = (photoRotation + 90) % 360; photoPan = { x: 0, y: 0 }; drawPhoto(); });
-  $('slide-interval').addEventListener('click', () => {
-    slideIntervalIndex = (slideIntervalIndex + 1) % slideIntervals.length;
-    $('slide-interval').textContent = `${slideIntervals[slideIntervalIndex]} 秒`;
-    if (playing && selected?.kind === 'image') startSlideshow();
-  });
-  photoViewport.addEventListener('wheel', (event) => {
-    if (selected?.kind !== 'image') return;
-    event.preventDefault();
-    setPhotoScale((photoScale ?? fittedPhotoScale()) * (event.deltaY < 0 ? 1.15 : 1 / 1.15), false);
-  }, { passive: false });
-  photoViewport.addEventListener('dblclick', () => setPhotoScale(photoScale === null ? 1 : null));
-  photoViewport.addEventListener('pointerdown', (event) => {
-    if (selected?.kind !== 'image') return;
-    photoViewport.setPointerCapture(event.pointerId);
-    photoPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (photoPointers.size === 1) photoGesture = { x: event.clientX, y: event.clientY, panX: photoPan.x, panY: photoPan.y };
-    else if (photoPointers.size === 2) {
-      const [a, b] = [...photoPointers.values()];
-      photoGesture = { distance: Math.hypot(a.x - b.x, a.y - b.y), scale: photoScale ?? fittedPhotoScale() };
-    }
-  });
-  photoViewport.addEventListener('pointermove', (event) => {
-    if (!photoPointers.has(event.pointerId)) return;
-    photoPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (photoPointers.size === 2 && photoGesture?.distance) {
-      const [a, b] = [...photoPointers.values()];
-      photoScale = Math.max(0.05, Math.min(8, photoGesture.scale * Math.hypot(a.x - b.x, a.y - b.y) / photoGesture.distance));
-      drawPhoto();
-    } else if (photoPointers.size === 1 && photoGesture && photoScale !== null) {
-      photoPan = { x: photoGesture.panX + event.clientX - photoGesture.x, y: photoGesture.panY + event.clientY - photoGesture.y };
-      drawPhoto();
-    }
-  });
-  function endPhotoPointer(event) {
-    if (!photoPointers.has(event.pointerId)) return;
-    const first = photoGesture;
-    photoPointers.delete(event.pointerId);
-    if (!photoPointers.size && first && !first.distance && photoScale === null && event.pointerType === 'touch') {
-      const distance = event.clientX - first.x;
-      if (Math.abs(distance) > 70 && Math.abs(event.clientY - first.y) < Math.abs(distance)) adjacent(distance < 0 ? 1 : -1, playing);
-    }
-    if (!photoPointers.size) photoGesture = null;
-  }
-  photoViewport.addEventListener('pointerup', endPhotoPointer);
-  photoViewport.addEventListener('pointercancel', endPhotoPointer);
-  addEventListener('resize', drawPhoto);
   $('import-button').addEventListener('click', importFiles);
   $('theme-toggle').addEventListener('click', () => {
     const opening = $('theme-menu').hidden;
@@ -933,27 +799,26 @@
   $('welcome-import').addEventListener('click', importFiles);
   $('search').addEventListener('input', () => {
     if ($('search').value.trim()) setMediaExpanded(true);
-    renderList();
+    renderList(); updateViewQueue();
   });
   document.querySelectorAll('.filter').forEach((button) => button.addEventListener('click', () => {
     filter = button.dataset.filter;
     setMediaExpanded(true);
     document.querySelectorAll('.filter').forEach((other) => other.classList.toggle('active', other === button));
-    renderList();
+    renderList(); updateViewQueue();
   }));
-  $('play').addEventListener('click', async () => {
-    if (!selected) { importFiles(); return; }
-    if (selected.kind === 'image') { if (playing) stopSlideshow(); else startSlideshow(); return; }
-    try { if (activeMedia().paused) await activeMedia().play(); else activeMedia().pause(); }
-    catch (_) { notify('无法播放此文件'); }
-  });
-  $('previous').addEventListener('click', () => adjacent(-1));
-  $('next').addEventListener('click', () => adjacent(1));
-  $('seek').addEventListener('input', () => { if (selected?.kind === 'image') return; const media = activeMedia(); if (Number.isFinite(media.duration)) media.currentTime = Number($('seek').value) / 1000 * media.duration; });
-  $('volume').addEventListener('input', () => { video.volume = audio.volume = Number($('volume').value) / 100; });
-  $('speed').addEventListener('click', () => { speedIndex = (speedIndex + 1) % speeds.length; video.playbackRate = audio.playbackRate = speeds[speedIndex]; $('speed').textContent = `${speeds[speedIndex]}×`; });
-  $('fullscreen-button').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else (selected?.kind === 'image' ? $('stage') : video).requestFullscreen?.(); });
+
   $('close-current').addEventListener('click', closeCurrent);
+  $('back-to-library').addEventListener('click', closeCurrent);
+  if (typeof api.windowAction === 'function') {
+    const windowControls = $('window-controls');
+    windowControls.classList.remove('hidden');
+    document.body.classList.add('custom-window');
+    windowControls.addEventListener('click', (event) => {
+      const action = event.target.closest('[data-window-action]')?.dataset.windowAction;
+      if (action) api.windowAction(action).catch((error) => notify(error.message));
+    });
+  }
   document.addEventListener('click', (event) => { if (!$('item-menu').contains(event.target)) hideMenu(); });
   document.addEventListener('scroll', hideMenu, true);
   $('toggle-library').addEventListener('click', () => {
@@ -965,14 +830,18 @@
     if (layout === 'desktop') document.body.classList.add('library-collapsed');
   });
   $('scrim').addEventListener('click', () => document.body.classList.remove('library-open'));
+
   document.addEventListener('keydown', (event) => {
-    if (event.code === 'Escape' && !$('theme-menu').hidden) { closeThemeMenu(); $('theme-toggle').focus(); return; }
-    if (event.code === 'Escape' && dialogResolve) { finishDialog(null); return; }
-    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLButtonElement) return;
-    if (event.code === 'Space') { event.preventDefault(); $('play').click(); }
-    else if (event.code === 'ArrowRight' && selected) { if (selected.kind === 'image') adjacent(1); else activeMedia().currentTime += 5; }
-    else if (event.code === 'ArrowLeft' && selected) { if (selected.kind === 'image') adjacent(-1); else activeMedia().currentTime -= 5; }
-    else if (event.code === 'Escape') { if (dialogResolve) finishDialog(null); else document.body.classList.remove('library-open'); }
+    if (event.code === 'Escape') {
+      if (!$('theme-menu').hidden) { closeThemeMenu(); $('theme-toggle').focus(); }
+      else if (dialogResolve) finishDialog(null);
+      else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else if (focused) closeCurrent();
+      else document.body.classList.remove('library-open');
+      return;
+    }
+    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLButtonElement || dialogResolve) return;
+    if (activeView?.keydown(event)) event.preventDefault();
   });
   addEventListener('resize', updateLayout);
   updateLayout();
@@ -988,9 +857,7 @@
       addToDefault(added);
       await savePlaylists();
       queueListId = 'default';
-      await select(added[0].id, added[0].kind !== 'image');
-      if (layout === 'desktop') document.body.classList.add('library-collapsed');
-      document.body.classList.remove('library-open');
+      await select(added[0].id, { autoplay: added[0].kind !== 'image', focus: true });
     }).catch((error) => notify(error.message || String(error)));
   }
   if (typeof api.onExternalOpen === 'function') api.onExternalOpen(scheduleExternalOpen);
