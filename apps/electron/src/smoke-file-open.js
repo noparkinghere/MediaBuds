@@ -69,12 +69,67 @@ async function recordVideo(window, target) {
   fs.writeFileSync(target, Buffer.from(bytes));
 }
 
+async function verifySpeedExport(window, kind, filePath) {
+  const controls = `#${kind}-view .av-controls`;
+  await window.webContents.executeJavaScript(`(() => {
+    document.querySelector('#toast').textContent = '';
+    const speed = document.querySelector('${controls} [data-input="speed"]');
+    speed.value = '2';
+    speed.dispatchEvent(new Event('change'));
+    if (document.querySelector('#${kind}').playbackRate !== 2) throw new Error('2 倍速未生效');
+    const save = document.querySelector('${controls} [data-action="export-speed"]');
+    if (save.hidden || save.disabled) throw new Error('倍速保存不可用');
+    save.click();
+  })()`);
+  await waitFor(window, 'document.querySelector("#speed-export").open || document.querySelector("#toast").textContent', '倍速导出未打开');
+  await waitFor(window, '!document.querySelector("#speed-export").open', '倍速导出未完成');
+  const prefix = path.parse(filePath).name + ' 2x.';
+  const output = fs.readdirSync(path.dirname(filePath)).find(name => name.startsWith(prefix));
+  if (!output || fs.statSync(path.join(path.dirname(filePath), output)).size < 500) {
+    const error = await window.webContents.executeJavaScript('document.querySelector("#toast").textContent');
+    throw new Error(`未生成 ${kind} 倍速文件：${error}`);
+  }
+  const sample = fs.readFileSync(path.join(path.dirname(filePath), output)).toString('base64');
+  const valid = await window.webContents.executeJavaScript(`(async () => {
+    const bytes = Uint8Array.from(atob(${JSON.stringify(sample)}), byte => byte.charCodeAt(0));
+    if ('${kind}' === 'audio') {
+      const context = new AudioContext();
+      try {
+        const audio = await context.decodeAudioData(bytes.buffer);
+        return audio.duration > 1.25 && audio.duration < 1.85 && audio.getChannelData(0).some(value => Math.abs(value) > 0.03);
+      } finally { await context.close(); }
+    }
+    const video = document.createElement('video');
+    const address = URL.createObjectURL(new Blob([bytes], { type: 'video/webm' }));
+    try {
+      const duration = await new Promise((resolve, reject) => {
+        video.onloadedmetadata = () => {
+          if (Number.isFinite(video.duration)) resolve(video.duration);
+          else video.currentTime = 1e6;
+        };
+        video.onseeked = () => resolve(video.currentTime);
+        video.onerror = reject;
+        video.src = address;
+        setTimeout(() => reject(new Error('倍速视频读入超时')), 3000);
+      });
+      return video.videoWidth === 160 && duration > 1.7 && duration < 2.7;
+    } finally { URL.revokeObjectURL(address); }
+  })()`);
+  if (!valid) throw new Error(`重新打开 ${kind} 倍速文件时，内容或时长不正确`);
+  await window.webContents.executeJavaScript(`(() => {
+    const speed = document.querySelector('${controls} [data-input="speed"]');
+    speed.value = '1';
+    speed.dispatchEvent(new Event('change'));
+  })()`);
+}
+
 async function runExternalOpenSmoke({ app, window, firstPath }) {
   if (!firstPath) throw new Error('缺少首次启动测试文件');
   const secondPath = process.env.MEDIABUDS_SMOKE_OPEN_SECOND;
   if (!secondPath) throw new Error('缺少第二次打开测试文件');
   console.log('检查首次打开文件');
   await waitForView(window, firstPath, 'audio');
+  await verifySpeedExport(window, 'audio', firstPath);
   console.log('检查已有实例再次打开文件');
   await openInExistingInstance(app, secondPath);
   await waitForView(window, secondPath, 'image');
@@ -100,18 +155,29 @@ async function runExternalOpenSmoke({ app, window, firstPath }) {
   await waitFor(window, 'document.body.classList.contains("video-controls-hidden")', '视频控件没有自动隐藏');
   const overlay = await window.webContents.executeJavaScript(`(() => {
     const video = document.querySelector('#video');
+    video.pause();
     video.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }));
     const controls = document.querySelector('#video-view .av-controls');
+    const header = document.querySelector('.player-header');
     const fillsWindow = video.offsetHeight >= innerHeight - 2 && video.offsetWidth >= innerWidth - 2;
     return fillsWindow && !document.body.classList.contains('video-controls-hidden')
-      && getComputedStyle(controls).position === 'absolute' && getComputedStyle(controls).backgroundImage.startsWith('linear-gradient(');
+      && getComputedStyle(controls).position === 'absolute' && getComputedStyle(controls).backgroundColor === 'rgba(0, 0, 0, 0)'
+      && getComputedStyle(header).position === 'absolute' && getComputedStyle(header).backgroundColor === 'rgba(0, 0, 0, 0)'
+      && getComputedStyle(document.querySelector('.app-topbar')).display === 'none';
   })()`);
   if (!overlay) throw new Error('视频画面未铺满窗口或浮层控件未恢复');
+  await waitFor(window, 'document.body.classList.contains("video-controls-hidden") && document.querySelector("#video").paused', '暂停时视频控件没有自动隐藏');
+  await window.webContents.executeJavaScript('document.querySelector("#video").dispatchEvent(new PointerEvent("pointermove", { bubbles: true }))');
   const fullscreenButton = 'document.querySelector("#video-view .av-options button:last-child").click()';
   await window.webContents.executeJavaScript(fullscreenButton, true);
   await waitFor(window, 'document.fullscreenElement === document.body', '视频无法进入全屏');
   await window.webContents.executeJavaScript(fullscreenButton, true);
   await waitFor(window, '!document.fullscreenElement', '视频无法退出全屏');
+  await window.webContents.executeJavaScript('document.querySelector("#video-mode").click()');
+  await waitFor(window, '!document.body.classList.contains("media-focus") && document.querySelector("#video").hasAttribute("src")', '切换主窗口时视频源丢失');
+  await window.webContents.executeJavaScript('document.querySelector("#video-mode").click()');
+  await waitFor(window, 'document.body.classList.contains("media-focus") && document.querySelector("#video").hasAttribute("src")', '无法在保留视频时进入极简模式');
+  await verifySpeedExport(window, 'video', videoPath);
   await window.webContents.executeJavaScript('document.querySelector("#back-to-library").click()');
   await waitFor(window, '!document.body.classList.contains("media-focus") && !document.querySelector("#video").hasAttribute("src")', '视频退出后未恢复媒体库');
 

@@ -1,1 +1,1 @@
-{ "app": { "bundleName": "com.mediabuds.app", "vendor": "MediaBuds", "versionCode": 20002, "versionName": "0.2.2", "icon": "$media:app_icon", "label": "$string:app_name" } }
+{ "app": { "bundleName": "com.mediabuds.app", "vendor": "MediaBuds", "versionCode": 20003, "versionName": "0.2.3", "icon": "$media:app_icon", "label": "$string:app_name" } }

@@ -19,6 +19,8 @@ function wav(file) {
   output.writeUInt16LE(16, 34);
   output.write('data', 36);
   output.writeUInt32LE(samples * 2, 40);
+  for (let index = 0; index < samples; index++)
+    output.writeInt16LE(Math.round(6000 * Math.sin(index * 2 * Math.PI * 440 / 8000)), 44 + index * 2);
   fs.writeFileSync(file, output);
 }
 

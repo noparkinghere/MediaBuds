@@ -43,6 +43,7 @@ public final class SharedUiActivity extends Activity {
     private static final int PICK_FOLDER = 42;
     private static final int EXPORT_PLAYLIST = 43;
     private static final int IMPORT_PLAYLIST = 44;
+    private static final int EXPORT_SPEED = 45;
     private WebView webView;
     private boolean onlinePlayback;
     private FrameLayout content;
@@ -54,6 +55,7 @@ public final class SharedUiActivity extends Activity {
     private int pendingPlaylistId;
     private String pendingPlaylistPayload;
     private Uri pendingExternalUri;
+    private SpeedOutput speedOutput;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -198,6 +200,11 @@ public final class SharedUiActivity extends Activity {
                             resolveBilibiliShortLink(id, code);
                             break;
                         }
+                        case "bilibiliDetails": {
+                            if (!onlinePlayback) throw new IllegalStateException("当前 WebView 不支持在线播放");
+                            readBilibiliDetails(id, args.getString(0));
+                            break;
+                        }
                         case "list": {
                             JSONArray publicItems = new JSONArray();
                             for (int i = 0; i < items.length(); i++) publicItems.put(publicItem(items.getJSONObject(i)));
@@ -285,6 +292,43 @@ public final class SharedUiActivity extends Activity {
                             reply(id, "https://mediabuds.local/media/" + key, null);
                             break;
                         }
+                        case "beginSpeedExport": {
+                            if (speedOutput != null) throw new IllegalStateException("正在保存倍速文件");
+                            JSONObject item = find(args.getString(0));
+                            if (item == null) throw new IllegalArgumentException("文件不存在");
+                            speedOutput = new SpeedOutput(getCacheDir(), item.getString("name"), Uri.parse(item.getString("uri")),
+                                    item.getString("kind"), args.getDouble(1), args.getString(2));
+                            reply(id, speedOutput.token, null);
+                            break;
+                        }
+                        case "appendSpeedExport": {
+                            if (speedOutput == null || !speedOutput.token.equals(args.optString(0)))
+                                throw new IllegalArgumentException("导出数据无效");
+                            speedOutput.append(args.getString(1));
+                            reply(id, true, null);
+                            break;
+                        }
+                        case "finishSpeedExport": {
+                            if (speedOutput == null || !speedOutput.token.equals(args.optString(0))) {
+                                reply(id, false, null);
+                                break;
+                            }
+                            if (!args.getBoolean(1)) {
+                                speedOutput.discard();
+                                speedOutput = null;
+                                reply(id, false, null);
+                                break;
+                            }
+                            if (speedOutput.pendingId != 0) throw new IllegalStateException("正在保存倍速文件");
+                            speedOutput.close();
+                            speedOutput.pendingId = id;
+                            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                            intent.addCategory(Intent.CATEGORY_OPENABLE);
+                            intent.setType(speedOutput.mime);
+                            intent.putExtra(Intent.EXTRA_TITLE, speedOutput.name);
+                            startActivityForResult(intent, EXPORT_SPEED);
+                            break;
+                        }
                         case "exportPlaylistFile": {
                             JSONObject value = args.getJSONObject(0);
                             if (!"MediaBudsPlaylist".equals(value.optString("format")) || value.optInt("version") != 1 || value.toString().length() > 4 * 1024 * 1024) throw new IllegalArgumentException("播放列表数据无效");
@@ -311,6 +355,36 @@ public final class SharedUiActivity extends Activity {
                 } catch (Exception error) { reply(id, null, error); }
             });
         }
+    }
+
+    private void readBilibiliDetails(int id, String video) {
+        String endpoint;
+        if (video.matches("BV[0-9A-Za-z]{10}")) endpoint = "/x/web-interface/view?bvid=" + video;
+        else if (video.matches("av[1-9][0-9]{0,15}")) endpoint = "/x/web-interface/view?aid=" + video.substring(2);
+        else if (video.matches("ep[1-9][0-9]{0,15}")) endpoint = "/pgc/view/web/season?ep_id=" + video.substring(2);
+        else if (video.matches("ss[1-9][0-9]{0,15}")) endpoint = "/pgc/view/web/season?season_id=" + video.substring(2);
+        else { reply(id, null, new IllegalArgumentException("B 站视频标识无效")); return; }
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL("https://api.bilibili.com" + endpoint).openConnection();
+                connection.setInstanceFollowRedirects(false);
+                connection.setConnectTimeout(5000);
+                connection.setReadTimeout(5000);
+                connection.setRequestProperty("Referer", "https://www.bilibili.com/");
+                if (connection.getResponseCode() != 200) throw new java.io.IOException("B 站未返回分集信息");
+                try (InputStream input = connection.getInputStream(); java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
+                    byte[] buffer = new byte[8192];
+                    for (int length; (length = input.read(buffer)) != -1;) {
+                        if (output.size() + length > 4 * 1024 * 1024) throw new java.io.IOException("B 站分集数据过大");
+                        output.write(buffer, 0, length);
+                    }
+                    JSONObject result = new JSONObject(output.toString("UTF-8"));
+                    runOnUiThread(() -> reply(id, result, null));
+                }
+            } catch (Exception error) { runOnUiThread(() -> reply(id, null, error)); }
+            finally { if (connection != null) connection.disconnect(); }
+        }, "MediaBuds-Bilibili").start();
     }
 
     private void resolveBilibiliShortLink(int id, String code) {
@@ -342,6 +416,10 @@ public final class SharedUiActivity extends Activity {
     }
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == EXPORT_SPEED) {
+            saveSpeedOutput(resultCode == RESULT_OK && data != null ? data.getData() : null);
+            return;
+        }
         if (requestCode == EXPORT_PLAYLIST || requestCode == IMPORT_PLAYLIST) {
             try {
                 if (resultCode != RESULT_OK || data == null || data.getData() == null) {
@@ -389,6 +467,33 @@ public final class SharedUiActivity extends Activity {
                         .put("selected", resultCode == RESULT_OK && data != null && data.getData() != null) : added, null);
         } catch (Exception error) { reply(pendingImportId, null, error); }
     }
+    private void saveSpeedOutput(Uri destination) {
+        SpeedOutput current = speedOutput;
+        if (current == null) return;
+        if (destination == null || current.source.equals(destination)) {
+            current.discard();
+            speedOutput = null;
+            reply(current.pendingId, false, destination == null ? null : new IllegalArgumentException("请选择其他文件名，保留当前原文件"));
+            return;
+        }
+        new Thread(() -> {
+            Exception failure = null;
+            try (InputStream input = new java.io.FileInputStream(current.temporary);
+                 java.io.OutputStream output = getContentResolver().openOutputStream(destination, "wt")) {
+                if (output == null) throw new java.io.IOException("无法写入倍速文件");
+                byte[] chunk = new byte[65536];
+                for (int length; (length = input.read(chunk)) != -1;) output.write(chunk, 0, length);
+            } catch (Exception error) { failure = error; }
+            finally { current.discard(); }
+            Exception result = failure;
+            runOnUiThread(() -> {
+                if (speedOutput != current) return;
+                speedOutput = null;
+                reply(current.pendingId, result == null, result);
+            });
+        }, "MediaBuds-SpeedExport").start();
+    }
+
     private void cleanPlaylists() throws Exception {
         JSONArray clean = new JSONArray();
         for (int i = 0; i < playlists.length(); i++) {
@@ -470,7 +575,7 @@ public final class SharedUiActivity extends Activity {
     }
     private String mediaKind(String name, String mime) {
         String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
-        if (lower.matches(".*\\.(mp3|m4a|aac|wav|flac|ogg|opus|wma|aiff)$") || (mime != null && mime.startsWith("audio/"))) return "audio";
+        if (lower.matches(".*\\.(mp3|m4a|aac|wav|flac|ogg|opus|wma|aiff|weba)$") || (mime != null && mime.startsWith("audio/"))) return "audio";
         if (lower.matches(".*\\.(mp4|m4v|mov|webm|mkv|avi|wmv|flv|mpeg|mpg|3gp)$") || (mime != null && mime.startsWith("video/"))) return "video";
         if (lower.matches(".*\\.(jpg|jpeg|png|gif|webp|bmp|avif)$") || (mime != null && mime.matches("image/(jpeg|png|gif|webp|bmp|avif)"))) return "image";
         return null;
@@ -530,6 +635,7 @@ public final class SharedUiActivity extends Activity {
             headers.put("Accept-Ranges", "bytes");
             headers.put("Content-Length", Long.toString(length));
             headers.put("Cache-Control", "no-store");
+            headers.put("Access-Control-Allow-Origin", "null");
             if (partial) headers.put("Content-Range", "bytes " + start + "-" + end + "/" + size);
             return new WebResourceResponse(mime, null, partial ? 206 : 200, partial ? "Partial Content" : "OK", headers, bounded);
         } catch (Exception error) {
@@ -549,8 +655,12 @@ public final class SharedUiActivity extends Activity {
                         document.getElementById('dialog-cancel').click();
                         return true;
                     }
+                    const services = document.getElementById('online-services');
+                    if (services.open) { services.close(); return true; }
+                    const exportDialog = document.getElementById('speed-export');
+                    if (exportDialog.open) { document.getElementById('cancel-speed-export').click(); return true; }
                     if (document.body.classList.contains('media-focus')) {
-                        document.getElementById('back-to-library').click();
+                        document.getElementById(document.body.dataset.mediaKind === 'video' ? 'video-mode' : 'back-to-library').click();
                         return true;
                     }
                     if (document.body.classList.contains('library-open')) {
@@ -563,5 +673,9 @@ public final class SharedUiActivity extends Activity {
             if (!"true".equals(handled)) SharedUiActivity.super.onBackPressed();
         });
     }
-    @Override protected void onDestroy() { if (webView != null) webView.destroy(); super.onDestroy(); }
+    @Override protected void onDestroy() {
+        if (speedOutput != null) { speedOutput.discard(); speedOutput = null; }
+        if (webView != null) webView.destroy();
+        super.onDestroy();
+    }
 }

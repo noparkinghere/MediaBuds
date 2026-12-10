@@ -8,6 +8,7 @@ import preferences from '@ohos.data.preferences';
 import cryptoFramework from '@ohos.security.cryptoFramework';
 import util from '@ohos.util';
 import { ExternalOpenState } from '../ExternalOpenState';
+import { SpeedOutput } from './SpeedOutput';
 
 interface MediaItem {
   id: string;
@@ -72,12 +73,17 @@ struct SharedWeb {
   private playlists: Array<Playlist> = [];
   private opening: Promise<void> | null = null;
   private mediaDir: string = '';
+  private speedOutput: SpeedOutput | null = null;
 
   aboutToAppear(): void {
     this.opening = this.openLibrary();
     ExternalOpenState.onOpen = () => { this.controller.runJavaScript("window.dispatchEvent(new Event('mediabuds-external-open'))"); };
   }
-  aboutToDisappear(): void { ExternalOpenState.onOpen = null; }
+  aboutToDisappear(): void {
+    ExternalOpenState.onOpen = null;
+    this.speedOutput?.discard();
+    this.speedOutput = null;
+  }
 
   private async openLibrary(): Promise<void> {
     const context = getContext(this);
@@ -103,7 +109,7 @@ struct SharedWeb {
 
   private kindFor(name: string): string {
     const extension = name.includes('.') ? name.split('.').pop()?.toLowerCase() : '';
-    if (['mp3','m4a','aac','wav','flac','ogg','opus','wma','aiff'].includes(extension || '')) return 'audio';
+    if (['mp3','m4a','aac','wav','flac','ogg','opus','wma','aiff','weba'].includes(extension || '')) return 'audio';
     if (['mp4','m4v','mov','webm','mkv','avi','wmv','flv','mpeg','mpg','3gp'].includes(extension || '')) return 'video';
     if (['jpg','jpeg','png','gif','webp','bmp','avif'].includes(extension || '')) return 'image';
     return '';
@@ -118,6 +124,7 @@ struct SharedWeb {
       case 'wav': return 'audio/wav';
       case 'flac': return 'audio/flac';
       case 'ogg': case 'opus': return 'audio/ogg';
+      case 'weba': return 'audio/webm';
       case 'webm': return 'video/webm';
       case 'mov': return 'video/quicktime';
       case 'mkv': return 'video/x-matroska';
@@ -169,7 +176,7 @@ struct SharedWeb {
 
   private async importFiles(): Promise<Array<MediaItem>> {
     const options: picker.DocumentSelectOptions = { maxSelectNumber: 30,
-      fileSuffixFilters: ['媒体文件|.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus,.wma,.aiff,.mp4,.m4v,.mov,.webm,.mkv,.avi,.wmv,.flv,.mpeg,.mpg,.3gp,.jpg,.jpeg,.png,.gif,.webp,.bmp,.avif'] };
+      fileSuffixFilters: ['媒体文件|.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus,.wma,.aiff,.weba,.mp4,.m4v,.mov,.webm,.mkv,.avi,.wmv,.flv,.mpeg,.mpg,.3gp,.jpg,.jpeg,.png,.gif,.webp,.bmp,.avif'] };
     const uris = await new picker.DocumentViewPicker(getContext(this)).select(options);
     const added: Array<MediaItem> = [];
     for (const uri of uris) {
@@ -221,6 +228,7 @@ struct SharedWeb {
       case 'list': return JSON.stringify(this.items);
       case 'onlinePlaybackAvailable': return 'true';
       case 'resolveBilibiliShortLink': return JSON.stringify(await this.resolveBilibiliShortLink(id));
+      case 'bilibiliDetails': return await this.readBilibiliDetails(id);
       case 'takePendingOpen': {
         const uri = ExternalOpenState.pendingUri;
         const type = ExternalOpenState.pendingType;
@@ -288,6 +296,25 @@ struct SharedWeb {
         if (!this.items.some((item: MediaItem) => item.id === id)) throw new Error('文件不存在');
         return JSON.stringify(`https://mediabuds.local/media/${id}`);
       }
+      case 'beginSpeedExport': {
+        if (this.speedOutput) throw new Error('正在保存倍速文件');
+        const item = this.items.find((entry: MediaItem) => entry.id === id);
+        if (!item) throw new Error('文件不存在');
+        this.speedOutput = new SpeedOutput(getContext(this).cacheDir, this.randomId(), item.name,
+          item.sourceUri || '', item.kind, Number(request.args[1]), String(request.args[2]));
+        return JSON.stringify(this.speedOutput.token);
+      }
+      case 'appendSpeedExport': {
+        if (!this.speedOutput || this.speedOutput.token !== id) throw new Error('导出数据无效');
+        this.speedOutput.append(String(request.args[1]));
+        return 'true';
+      }
+      case 'finishSpeedExport': {
+        const current = this.speedOutput;
+        if (!current || current.token !== id) return 'false';
+        try { return String(String(request.args[1]) === 'true' && await current.save(getContext(this))); }
+        finally { current.discard(); this.speedOutput = null; }
+      }
       case 'exportPlaylistFile': {
         const value = request.args[0] as PlaylistFile;
         const text = JSON.stringify(value);
@@ -331,6 +358,25 @@ struct SharedWeb {
       }
       default: throw new Error('未知接口');
     }
+  }
+
+  private async readBilibiliDetails(id: string): Promise<string> {
+    let endpoint: string;
+    if (/^BV[0-9A-Za-z]{10}$/.test(id)) endpoint = '/x/web-interface/view?bvid=' + id;
+    else if (/^av[1-9][0-9]{0,15}$/.test(id)) endpoint = '/x/web-interface/view?aid=' + id.slice(2);
+    else if (/^ep[1-9][0-9]{0,15}$/.test(id)) endpoint = '/pgc/view/web/season?ep_id=' + id.slice(2);
+    else if (/^ss[1-9][0-9]{0,15}$/.test(id)) endpoint = '/pgc/view/web/season?season_id=' + id.slice(2);
+    else throw new Error('B 站视频标识无效');
+    const request = http.createHttp();
+    try {
+      const result = await request.request('https://api.bilibili.com' + endpoint, {
+        method: http.RequestMethod.GET, connectTimeout: 5000, readTimeout: 5000,
+        header: { Referer: 'https://www.bilibili.com/' }, expectDataType: http.HttpDataType.STRING,
+        maxLimit: 4 * 1024 * 1024
+      });
+      if (result.responseCode !== 200 || typeof result.result !== 'string') throw new Error('B 站未返回分集信息');
+      return JSON.stringify(JSON.parse(result.result));
+    } finally { request.destroy(); }
   }
 
   private async resolveBilibiliShortLink(code: string): Promise<string> {
@@ -397,7 +443,8 @@ struct SharedWeb {
         response.setResponseData($rawfile('ui/mobile-bridge.js'));
         response.setResponseMimeType('application/javascript');
       } else if (url.endsWith('/ui/media-transport.js') || url.endsWith('/ui/video-view.js') ||
-        url.endsWith('/ui/audio-view.js') || url.endsWith('/ui/image-view.js') || url.endsWith('/ui/bilibili.js')) {
+        url.endsWith('/ui/audio-view.js') || url.endsWith('/ui/image-view.js') || url.endsWith('/ui/bilibili.js') ||
+        url.endsWith('/ui/online-view.js') || url.endsWith('/ui/speed-export.js')) {
         response.setResponseData($rawfile('ui/' + url.substring(url.lastIndexOf('/') + 1)));
         response.setResponseMimeType('application/javascript');
       } else if (url.endsWith('/ui/app.js')) {
@@ -438,8 +485,10 @@ struct SharedWeb {
       response.setResponseMimeType(this.mimeFor(item.name, item.kind));
       response.setResponseCode(partial ? 206 : 200);
       response.setReasonMessage(partial ? 'Partial Content' : 'OK');
+      const origin = request.getRequestHeader().find((header: Header) => header.headerKey.toLowerCase() === 'origin')?.headerValue;
       const headers: Array<Header> = [{ headerKey: 'Accept-Ranges', headerValue: 'bytes' },
         { headerKey: 'Content-Length', headerValue: String(content.length) },
+        { headerKey: 'Access-Control-Allow-Origin', headerValue: origin === 'resource://rawfile' ? origin : 'null' },
         { headerKey: 'Cache-Control', headerValue: 'no-store' }];
       if (partial) headers.push({ headerKey: 'Content-Range', headerValue: `bytes ${start}-${start + content.length - 1}/${item.size}` });
       response.setResponseHeader(headers);

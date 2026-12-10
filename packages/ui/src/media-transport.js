@@ -7,15 +7,17 @@
     return minutes >= 60 ? `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
   }
 
-  window.createMediaTransport = (media, controls, { adjacent, notify }) => {
+  window.createMediaTransport = (media, controls, { adjacent, notify, currentItem, speedExporter }) => {
     controls.append(document.getElementById('av-controls-template').content.cloneNode(true));
     const action = (name) => controls.querySelector(`[data-action="${name}"]`);
     const seek = controls.querySelector('[data-input="seek"]');
     const volume = controls.querySelector('[data-input="volume"]');
     const current = controls.querySelector('[data-time="current"]');
     const duration = controls.querySelector('[data-time="duration"]');
-    const speeds = [1, 1.25, 1.5, 2, 0.75];
-    let speed = 0;
+    const speed = controls.querySelector('[data-input="speed"]');
+    const exportSpeed = action('export-speed');
+    exportSpeed.hidden = !speedExporter.available(media.localName);
+    exportSpeed.disabled = true;
     let generation = 0;
 
     function updateTime() {
@@ -24,6 +26,7 @@
       seek.value = seekable ? Math.round(media.currentTime / media.duration * 1000) : 0;
       current.textContent = formatTime(media.currentTime);
       duration.textContent = formatTime(media.duration);
+      exportSpeed.disabled = !seekable;
     }
     function updatePlay() {
       const label = media.paused ? '播放' : '暂停';
@@ -65,11 +68,13 @@
     action('previous').addEventListener('click', () => adjacent(-1, true));
     action('next').addEventListener('click', () => adjacent(1, true));
     action('mute').addEventListener('click', () => { media.muted = !media.muted; });
-    action('speed').addEventListener('click', () => {
-      speed = (speed + 1) % speeds.length;
-      media.playbackRate = speeds[speed];
-      action('speed').textContent = `${speeds[speed]}×`;
-      action('speed').setAttribute('aria-label', `播放速度 ${speeds[speed]} 倍`);
+    speed.addEventListener('change', () => {
+      media.defaultPlaybackRate = media.playbackRate = Number(speed.value);
+    });
+    exportSpeed.addEventListener('click', () => {
+      const item = currentItem();
+      if (item?.kind === media.localName && media.currentSrc)
+        speedExporter.save(item, media.currentSrc, Number(speed.value));
     });
     seek.addEventListener('input', () => {
       if (!seek.disabled) media.currentTime = Number(seek.value) / 1000 * media.duration;
@@ -81,7 +86,7 @@
 
     return {
       load(url) {
-        media.defaultPlaybackRate = speeds[speed];
+        media.defaultPlaybackRate = media.playbackRate = Number(speed.value);
         media.src = url;
       },
       clear() {

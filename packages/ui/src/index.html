@@ -46,24 +46,31 @@
           <button id="clear-playlists" class="clear-playlists" type="button">清空全部播放列表</button>
         </div>
       </section>
-      <div class="import-actions"><button id="import-button" class="primary-button" type="button">＋ 导入文件</button><button id="import-folder" class="secondary-button" type="button">导入文件夹</button><button id="library-online" class="secondary-button online-button" type="button">B 站链接</button></div>
+      <div class="import-actions"><button id="import-button" class="primary-button" type="button">＋ 导入文件</button><button id="import-folder" class="secondary-button" type="button">导入文件夹</button><button id="library-online" class="secondary-button online-button" type="button">在线流媒体</button></div>
     </aside>
     <div id="scrim" class="scrim"></div>
     <main class="player-pane" tabindex="-1">
       <header class="player-header">
         <div class="header-left"><button id="toggle-library" class="icon-button menu-button" type="button" title="媒体列表" aria-label="打开媒体列表">☰</button><button id="back-to-library" type="button" class="back-to-library hidden"><span aria-hidden="true">‹</span> 媒体库</button><h2 id="track-title" class="view-title hidden"></h2></div>
-        <div class="header-right"><button id="open-online" class="secondary-button online-button" type="button">打开 B 站链接</button><button id="favorite-button" class="icon-button hidden" type="button" title="加入或移出收藏" aria-label="加入或移出收藏">♡</button><button id="add-to-list" class="icon-button hidden" type="button" title="加入播放列表" aria-label="加入播放列表">＋</button><button id="close-current" class="icon-button hidden" type="button" title="关闭当前播放" aria-label="关闭当前播放">✕</button></div>
+        <div class="header-right"><button id="open-online" class="secondary-button online-button" type="button">在线流媒体</button><button id="video-mode" class="video-mode hidden" type="button">主窗口</button><button id="favorite-button" class="icon-button hidden" type="button" title="加入或移出收藏" aria-label="加入或移出收藏">♡</button><button id="add-to-list" class="icon-button hidden" type="button" title="加入播放列表" aria-label="加入播放列表">＋</button><button id="close-current" class="icon-button hidden" type="button" title="关闭当前播放" aria-label="关闭当前播放">✕</button></div>
       </header>
       <div class="stage-wrap">
         <div id="stage" class="stage empty">
-          <div id="welcome" class="welcome"><div class="welcome-orbit"><img src="app-icon.png" alt=""></div><h2>让喜欢的声音和画面<br>留在身边</h2><p>导入本地音乐、视频或图片，随时欣赏。</p><div class="welcome-actions"><button id="welcome-import" class="primary-button" type="button">选择本地文件</button><button id="welcome-online" class="secondary-button online-button" type="button">打开 B 站链接</button></div></div>
+          <div id="welcome" class="welcome"><div class="welcome-orbit"><img src="app-icon.png" alt=""></div><h2>让喜欢的声音和画面<br>留在身边</h2><p>导入本地音乐、视频或图片，随时欣赏。</p><button id="welcome-import" class="primary-button" type="button">选择本地文件</button></div>
         </div>
       </div>
       <section id="video-view" class="media-view video-view" hidden aria-label="视频播放器">
         <video id="video" playsinline preload="metadata"></video>
         <div class="av-controls" data-controls></div>
       </section>
-      <section id="online-view" class="media-view online-view" hidden aria-label="B 站在线播放"></section>
+      <section id="online-view" class="media-view online-view" hidden aria-label="在线流媒体播放器">
+        <div id="online-player" class="online-player"></div>
+        <aside class="online-queue" aria-label="在线播放列表">
+          <div class="online-queue-heading"><strong>播放列表</strong><span id="online-status" role="status"></span></div>
+          <ol id="online-entries"></ol>
+          <div class="online-tools"><button id="online-account" type="button" class="secondary-button" hidden>登录 B 站</button><button id="online-sign-out" type="button" class="secondary-button" hidden>退出登录</button><button id="online-download" type="button" class="secondary-button" title="下载当前视频" hidden>下载当前视频</button></div>
+        </aside>
+      </section>
       <section id="audio-view" class="media-view audio-view" hidden aria-label="音频播放器">
         <div class="audio-now-playing">
           <div class="audio-cover" aria-hidden="true">♫</div>
@@ -94,7 +101,7 @@
     <div class="av-timeline"><span data-time="current">0:00</span><input data-input="seek" type="range" min="0" max="1000" value="0" aria-label="播放进度" disabled><span data-time="duration">0:00</span></div>
     <div class="av-row">
       <div class="av-transport"><button type="button" data-action="previous" title="上一项" aria-label="上一项">⏮</button><button type="button" data-action="play" class="av-play" title="播放" aria-label="播放">▶</button><button type="button" data-action="next" title="下一项" aria-label="下一项">⏭</button></div>
-      <div class="av-options"><button type="button" data-action="mute" title="静音" aria-label="静音" aria-pressed="false">音量</button><input data-input="volume" type="range" min="0" max="100" value="100" aria-label="音量"><button type="button" data-action="speed" title="播放速度" aria-label="播放速度 1 倍">1×</button></div>
+      <div class="av-options"><button type="button" data-action="mute" title="静音" aria-label="静音" aria-pressed="false">音量</button><input data-input="volume" type="range" min="0" max="100" value="100" aria-label="音量"><select data-input="speed" aria-label="播放速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option><option value="3">3×</option></select><button type="button" data-action="export-speed" hidden>保存倍速文件</button></div>
     </div>
   </template>
 
@@ -105,6 +112,16 @@
       <div class="dialog-actions"><button id="dialog-cancel" class="secondary-button" type="button">取消</button><button id="dialog-submit" class="primary-button" type="submit">确定</button></div>
     </form>
   </div>
+  <dialog id="online-services" class="app-dialog service-dialog" aria-labelledby="online-services-title">
+    <h2 id="online-services-title">在线流媒体</h2>
+    <form method="dialog" class="online-services-actions"><button type="submit" value="bilibili" class="primary-button">哔哩哔哩</button><button type="submit" class="secondary-button">取消</button></form>
+  </dialog>
+  <dialog id="speed-export" class="app-dialog" aria-labelledby="speed-export-title">
+    <h2 id="speed-export-title">保存倍速文件</h2>
+    <p id="speed-export-status" role="status"></p>
+    <progress id="speed-export-progress" max="1" value="0"></progress>
+    <div class="dialog-actions"><button id="cancel-speed-export" type="button" class="secondary-button">取消</button></div>
+  </dialog>
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <div id="item-menu" class="item-menu hidden" role="menu"></div>
   <script src="mobile-bridge.js"></script>
@@ -113,6 +130,8 @@
   <script src="audio-view.js"></script>
   <script src="image-view.js"></script>
   <script src="bilibili.js"></script>
+  <script src="online-view.js"></script>
+  <script src="speed-export.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

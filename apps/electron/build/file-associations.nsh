@@ -23,6 +23,7 @@
   !insertmacro ${OP} "opus" "Opus audio"
   !insertmacro ${OP} "wma" "WMA audio"
   !insertmacro ${OP} "aiff" "AIFF audio"
+  !insertmacro ${OP} "weba" "WebM audio"
   !insertmacro ${OP} "mp4" "MP4 video"
   !insertmacro ${OP} "m4v" "M4V video"
   !insertmacro ${OP} "mov" "MOV video"

@@ -8,6 +8,8 @@ const { MediaStore } = require('./store');
 const { collectMedia } = require('./folder');
 const { mediaPathsFromArgs } = require('./external-open');
 const { createAssociationGuide } = require('./association-guide');
+const { createBilibili } = require('./bilibili');
+const { createSpeedOutput } = require('./media-output');
 const { runExternalOpenSmoke } = require('./smoke-file-open');
 const { mediaExtensions, rangeFor } = require('@mediabuds/core');
 
@@ -15,6 +17,8 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'mediabuds', privileges: { stand
 let store;
 let mainWindow;
 let associationGuide;
+let bilibili;
+let speedOutput;
 const pendingOpenPaths = new Set();
 const externalOpenSmoke = process.argv.includes('--smoke-open');
 const uiSmoke = process.argv.includes('--smoke-ui');
@@ -43,7 +47,8 @@ else {
   });
 }
 function handle(method, operation) {
-  ipcMain.handle(`mediabuds:${method}`, async (_event, ...args) => {
+  ipcMain.handle(`mediabuds:${method}`, async (event, ...args) => {
+    if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) return;
     try { return await operation(...args); }
     catch (error) { return { __error: error.message || String(error) }; }
   });
@@ -66,6 +71,7 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: !externalOpenSmoke }
   });
   mainWindow = window;
+  window.on('close', () => { bilibili.close(); speedOutput.cancel().catch(() => {}); });
   window.on('closed', () => { if (mainWindow === window) mainWindow = null; });
   window.setMenuBarVisibility(false);
   window.loadFile(path.join(__dirname, 'renderer', 'index.html'));
@@ -84,6 +90,16 @@ function createWindow() {
         const icon = document.querySelector('.topbar-icon img');
         if (!icon?.complete || !icon.naturalWidth || !document.querySelector('link[rel="icon"]'))
           throw new Error('应用图标未加载');
+        const online = document.querySelector('#open-online');
+        online.click();
+        const services = document.querySelector('#online-services');
+        if (online.textContent !== '在线流媒体' || !services.open) throw new Error('流媒体平台选择未打开');
+        services.querySelector('[value="bilibili"]').click();
+        await pause();
+        const onlineInput = document.querySelector('#dialog-input');
+        if (onlineInput.inputMode !== 'url' || document.querySelector('#dialog-backdrop').classList.contains('hidden'))
+          throw new Error('选择 B 站后未打开链接输入框');
+        document.querySelector('#dialog-cancel').click();
         const themeButton = document.querySelector('#theme-toggle');
         themeButton.click();
         if (themeButton.getAttribute('aria-expanded') !== 'true') throw new Error('主题菜单未打开');
@@ -333,6 +349,10 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
   if (process.platform === 'win32') app.setAppUserModelId('com.mediabuds.desktop');
   associationGuide = createAssociationGuide({ smoke: uiSmoke });
   store = new MediaStore(path.join(app.getPath('userData'), 'library'));
+  bilibili = createBilibili({ dialog, getWindow: () => mainWindow });
+  speedOutput = createSpeedOutput({ dialog, getWindow: () => mainWindow, getItem: id => store.items.find(item => item.id === id),
+    smokeDirectory: uiSmoke ? smokeDataDir : externalOpenSmoke && process.env.MEDIABUDS_SMOKE_OPEN_SECOND
+      ? path.dirname(process.env.MEDIABUDS_SMOKE_OPEN_SECOND) : null });
   if (uiSmoke) {
     smokeMediaDir = path.join(smokeDataDir, 'samples');
     fs.mkdirSync(path.join(smokeMediaDir, '第一季', '空目录'), { recursive: true });
@@ -364,7 +384,7 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
       if (!range) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${stat.size}` } });
       const item = store.items.find((entry) => entry.source === source);
       const extension = path.extname(source).slice(1).toLowerCase();
-      const mime = item.kind === 'image' ? ({ jpg:'image/jpeg', jpeg:'image/jpeg', png:'image/png', gif:'image/gif', webp:'image/webp', bmp:'image/bmp', avif:'image/avif' }[extension] || 'application/octet-stream') : item.kind === 'audio' ? ({ mp3:'audio/mpeg', m4a:'audio/mp4', aac:'audio/aac', wav:'audio/wav', flac:'audio/flac', ogg:'audio/ogg', opus:'audio/ogg', wma:'audio/x-ms-wma', aiff:'audio/aiff' }[extension] || 'application/octet-stream') : ({ mp4:'video/mp4', m4v:'video/mp4', mov:'video/quicktime', webm:'video/webm', mkv:'video/x-matroska', avi:'video/x-msvideo', wmv:'video/x-ms-wmv', flv:'video/x-flv', mpeg:'video/mpeg', mpg:'video/mpeg', '3gp':'video/3gpp' }[extension] || 'application/octet-stream');
+      const mime = item.kind === 'image' ? ({ jpg:'image/jpeg', jpeg:'image/jpeg', png:'image/png', gif:'image/gif', webp:'image/webp', bmp:'image/bmp', avif:'image/avif' }[extension] || 'application/octet-stream') : item.kind === 'audio' ? ({ mp3:'audio/mpeg', m4a:'audio/mp4', aac:'audio/aac', wav:'audio/wav', flac:'audio/flac', ogg:'audio/ogg', opus:'audio/ogg', wma:'audio/x-ms-wma', aiff:'audio/aiff', weba:'audio/webm' }[extension] || 'application/octet-stream') : ({ mp4:'video/mp4', m4v:'video/mp4', mov:'video/quicktime', webm:'video/webm', mkv:'video/x-matroska', avi:'video/x-msvideo', wmv:'video/x-ms-wmv', flv:'video/x-flv', mpeg:'video/mpeg', mpg:'video/mpeg', '3gp':'video/3gpp' }[extension] || 'application/octet-stream');
       const headers = { 'Content-Type': mime, 'Accept-Ranges': 'bytes', 'Content-Length': String(range.end - range.start + 1), 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' };
       if (range.partial) headers['Content-Range'] = `bytes ${range.start}-${range.end}/${stat.size}`;
       const body = stat.size ? Readable.toWeb(fs.createReadStream(source, { start: range.start, end: range.end })) : null;
@@ -372,6 +392,15 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
     } catch (_) { return new Response('Not found', { status: 404 }); }
   });
   handle('list', () => store.list());
+  handle('bilibiliDetails', id => bilibili.details(id));
+  handle('bilibiliPlayer', (url, login) => url || login ? bilibili.open(url, login === true) : bilibili.close());
+  handle('bilibiliPlayerBounds', bounds => bilibili.size(bounds));
+  handle('bilibiliAccount', () => bilibili.account());
+  handle('bilibiliSignOut', () => bilibili.signOut());
+  handle('bilibiliDownload', (id, part) => bilibili.download(id, part));
+  handle('beginSpeedExport', (...args) => speedOutput.begin(...args));
+  handle('appendSpeedExport', (...args) => speedOutput.append(...args));
+  handle('finishSpeedExport', (...args) => speedOutput.finish(...args));
   handle('resolveBilibiliShortLink', (code) => {
     if (typeof code !== 'string' || !/^[A-Za-z0-9]{1,40}$/.test(code)) throw new Error('B 站短链接无效');
     return new Promise((resolve, reject) => {

@@ -44,12 +44,16 @@
   const nameSort = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
 
   const pane = document.querySelector('.player-pane');
-  const actions = { adjacent, fullscreen: toggleFullscreen, notify };
+  const speedExporter = window.createSpeedExporter(api, notify);
+  const actions = { adjacent, fullscreen: toggleFullscreen, notify, speedExporter,
+    currentItem: () => selected };
   const views = {
     video: window.createVideoView($('video-view'), actions),
     audio: window.createAudioView($('audio-view'), actions),
     image: window.createImageView($('image-view'), actions),
-    online: { clear: () => $('online-view').replaceChildren() }
+    online: window.createOnlineView($('online-view'), { api, notify, setTitle: (value) => {
+      $('track-title').textContent = $('track-title').title = value;
+    } })
   };
   let activeView = null;
   let focused = false;
@@ -76,6 +80,9 @@
       document.body.classList.remove('library-collapsed', 'video-controls-hidden');
       $('back-to-library').classList.add('hidden');
     }
+    $('video-mode').textContent = value ? '主窗口' : '极简模式';
+    $('video-mode').setAttribute('aria-pressed', String(value));
+    if (activeView === views.video) views.video.showControls();
   }
   function closeCurrent() {
     selectionSerial++;
@@ -102,17 +109,18 @@
     for (const id of ['close-current', 'favorite-button', 'add-to-list'])
       $(id).classList.toggle('hidden', !selected);
     $('track-title').classList.toggle('hidden', !kind);
-    $('open-online').textContent = kind === 'online' ? '更换链接' : '打开 B 站链接';
+    $('open-online').textContent = kind === 'online' ? '更换链接' : '在线流媒体';
+    $('video-mode').classList.toggle('hidden', kind !== 'video');
   }
-  async function openOnline() {
+  async function openOnline(service) {
     try {
       if (typeof api.onlinePlaybackAvailable === 'function' && !await api.onlinePlaybackAvailable())
         throw new Error('请更新 Android System WebView 后再在线播放');
-      const input = await ask('在线播放', '粘贴 B 站视频、番剧或 b23.tv 分享链接', '', { link: true });
+      const input = await ask('哔哩哔哩', '粘贴 B 站视频、番剧或 b23.tv 分享链接', '', { link: true });
       if (input === null) return;
       const request = ++selectionRequest;
-      let parsed = window.parseBilibili(input);
-      if (parsed.shortCode) parsed = window.parseBilibili(await api.resolveBilibiliShortLink(parsed.shortCode));
+      let parsed = service.parseBilibili(input);
+      if (parsed.shortCode) parsed = service.parseBilibili(await api.resolveBilibiliShortLink(parsed.shortCode));
       if (request !== selectionRequest) return;
       if (!parsed.playerUrl) throw new Error('短链接没有指向可播放的 B 站视频');
 
@@ -123,18 +131,21 @@
       showView();
       updateSelectionHighlights();
       updateFavoriteButton();
-      const title = $('track-title');
-      title.textContent = title.title = `B 站 · ${parsed.id}`;
-      const player = document.createElement('iframe');
-      player.title = '哔哩哔哩播放器';
-      player.sandbox = 'allow-scripts allow-same-origin';
-      const playerOrigins = 'https://player.bilibili.com https://www.bilibili.com';
-      player.allow = `autoplay ${playerOrigins}; fullscreen ${playerOrigins}`;
-      player.allowFullscreen = true;
-      player.src = parsed.playerUrl;
-      $('online-view').replaceChildren(player);
       setFocused(true);
+      views.online.open(service, parsed);
     } catch (error) { notify(error.message || String(error)); }
+  }
+  function chooseOnlineService() {
+    const picker = $('online-services');
+    picker.returnValue = '';
+    picker.showModal();
+    views.online.size();
+  }
+  async function toggleVideoMode() {
+    if (activeView !== views.video) return;
+    const enter = !focused;
+    if (!enter && document.fullscreenElement) await document.exitFullscreen();
+    if (activeView === views.video) setFocused(enter);
   }
   function queueItems() {
     const items = queueListId === 'all' ? visibleRecords() : treeSorted(listItems(listFor(queueListId)));
@@ -196,11 +207,13 @@
     input.setAttribute('aria-label', link ? 'B 站视频链接' : '输入名称');
     input.value = value === undefined ? '' : value;
     $('dialog-backdrop').classList.remove('hidden');
+    views.online.size();
     if (value !== undefined) setTimeout(() => input.focus(), 0);
     return new Promise((resolve) => { dialogResolve = resolve; });
   }
   function finishDialog(value) {
     $('dialog-backdrop').classList.add('hidden');
+    views.online.size();
     const resolve = dialogResolve;
     dialogResolve = null;
     if (resolve) resolve(value);
@@ -509,7 +522,8 @@
         queueListId = 'default';
         setMediaExpanded(false);
         await savePlaylists();
-        await select(added[0].id);
+        const playVideo = added[0].kind === 'video';
+        await select(added[0].id, { autoplay: playVideo, focus: playVideo });
         notify(`已导入 ${added.length} 个文件`);
       }
     } catch (error) { notify(error.message || String(error)); }
@@ -846,9 +860,17 @@
   $('favorite-button').addEventListener('click', toggleFavorite);
   $('add-to-list').addEventListener('click', addToList);
   $('welcome-import').addEventListener('click', importFiles);
-  $('open-online').addEventListener('click', openOnline);
-  $('welcome-online').addEventListener('click', openOnline);
-  $('library-online').addEventListener('click', openOnline);
+  $('open-online').addEventListener('click', () => {
+    if (activeView === views.online) openOnline(window.bilibili);
+    else chooseOnlineService();
+  });
+  $('library-online').addEventListener('click', chooseOnlineService);
+  $('online-services').addEventListener('close', () => {
+    const service = { bilibili: window.bilibili }[$('online-services').returnValue];
+    if (service) openOnline(service);
+    else views.online.size();
+  });
+  $('video-mode').addEventListener('click', () => toggleVideoMode().catch(error => notify(error.message)));
   $('search').addEventListener('input', () => {
     if ($('search').value.trim()) setMediaExpanded(true);
     renderList(); updateViewQueue();
@@ -894,6 +916,7 @@
       if (!$('theme-menu').hidden) { closeThemeMenu(); $('theme-toggle').focus(); }
       else if (dialogResolve) finishDialog(null);
       else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else if (focused && activeView === views.video) toggleVideoMode().catch(error => notify(error.message));
       else if (focused) closeCurrent();
       else document.body.classList.remove('library-open');
       return;

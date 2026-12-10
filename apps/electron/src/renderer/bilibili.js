@@ -28,17 +28,49 @@
     }
     if (!id) throw new Error('仅支持 B 站视频或番剧链接');
 
+    const part = url.searchParams.get('p');
+    const start = url.searchParams.get('t');
+    return { id, playerUrl: playerUrl(id, part, start) };
+  }
+
+  function playerUrl(id, part, start) {
     const player = new URL('https://player.bilibili.com/player.html');
     const key = { BV: 'bvid', av: 'aid', ep: 'episodeId', ss: 'seasonId' }[id.slice(0, 2)];
     player.searchParams.set(key, key === 'bvid' ? id : id.slice(2));
-    const part = url.searchParams.get('p');
-    const start = url.searchParams.get('t');
     if (positiveInteger.test(part ?? '') && videoId.test(id)) player.searchParams.set('p', part);
     if (positiveInteger.test(start ?? '')) player.searchParams.set('t', start);
     player.searchParams.set('autoplay', '1');
-    return { id, playerUrl: player.href };
+    return player.href;
   }
 
-  if (typeof module === 'object' && module.exports) module.exports = { parseBilibili };
-  else window.parseBilibili = parseBilibili;
+  function bilibiliDetails(id, response) {
+    if (response?.code !== 0) throw new Error('B 站暂未返回分集信息');
+    if (videoId.test(id)) {
+      const data = response.data;
+      const collection = (data?.ugc_season?.sections || []).flatMap(section =>
+        (section.episodes || []).filter(episode => videoId.test(episode.bvid)).map(episode => ({
+          id: episode.bvid, part: 1, title: episode.title
+        }))
+      );
+      const currentId = videoId.test(data?.bvid) ? data.bvid : id;
+      const parts = (data?.pages || []).filter(page => positiveInteger.test(page.page)).map(page => ({
+        id: currentId, part: page.page, title: page.part
+      }));
+      const entries = collection.flatMap(entry => entry.id === currentId && parts.length ? parts : [entry]);
+      if (!entries.some(entry => entry.id === currentId)) entries.unshift(...parts);
+      const unique = [...new Map(entries.map(entry => [`${entry.id}:${entry.part}`, entry])).values()];
+      const rights = data?.rights;
+      return { title: data?.title, currentId, entries: unique,
+        download: rights?.download === 1 && !rights.ugc_pay && !rights.pay && !rights.movie };
+    }
+    const season = response.result;
+    const entries = [...(season?.episodes || []), ...(season?.section || []).flatMap(section => section.episodes || [])]
+      .filter(episode => positiveInteger.test(episode.id))
+      .map(episode => ({ id: `ep${episode.id}`, part: 1, title: [episode.title, episode.long_title].filter(Boolean).join(' ') }));
+    return { title: season?.title, currentId: id.startsWith('ss') ? entries[0]?.id : id, entries, download: false };
+  }
+
+  const provider = { parseBilibili, playerUrl, bilibiliDetails };
+  if (typeof module === 'object' && module.exports) module.exports = provider;
+  else window.bilibili = provider;
 })();

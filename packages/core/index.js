@@ -2,7 +2,7 @@ const path = require('node:path');
 
 const mediaExtensions = Object.freeze({
   video: Object.freeze(['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'wmv', 'flv', 'mpeg', 'mpg', '3gp']),
-  audio: Object.freeze(['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus', 'wma', 'aiff']),
+  audio: Object.freeze(['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus', 'wma', 'aiff', 'weba']),
   image: Object.freeze(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif'])
 });
 const AUDIO = new Set(mediaExtensions.audio);

@@ -16,28 +16,33 @@
     function showControls() {
       clearTimeout(hideTimer);
       document.body.classList.remove('video-controls-hidden');
-      if (!root.hidden && !video.paused && !document.activeElement?.closest('.player-header :focus-visible, .video-view .av-controls :focus-visible, .window-controls :focus-visible')) {
-        hideTimer = setTimeout(() => document.body.classList.add('video-controls-hidden'), 2400);
+      if (!root.hidden && document.body.classList.contains('media-focus') &&
+          !document.activeElement?.matches('.player-header :focus-visible, .video-view .av-controls :focus-visible, .window-controls :focus-visible')) {
+        hideTimer = setTimeout(() => document.body.classList.add('video-controls-hidden'), 2000);
       }
     }
-    for (const event of ['play', 'pause', 'ended', 'error']) video.addEventListener(event, showControls);
     document.addEventListener('pointermove', () => { if (!root.hidden) showControls(); });
-    document.addEventListener('focusin', () => { if (!root.hidden) showControls(); });
-    document.addEventListener('focusout', () => { if (!root.hidden) queueMicrotask(showControls); });
+    document.addEventListener('focusin', (event) => {
+      if (!root.hidden && event.target.matches(':focus-visible') && event.target !== root.parentElement) showControls();
+    });
+    document.addEventListener('focusout', (event) => {
+      if (!root.hidden && event.target.closest('.player-header, .video-view .av-controls, .window-controls'))
+        queueMicrotask(showControls);
+    });
     document.addEventListener('fullscreenchange', () => {
       const label = document.fullscreenElement ? '退出全屏' : '全屏';
       fullscreen.title = label;
       fullscreen.setAttribute('aria-label', label);
-      if (!root.hidden) showControls();
     });
     video.addEventListener('click', (event) => {
-      if (event.pointerType !== 'touch' && !document.body.classList.contains('video-controls-hidden')) transport.toggle();
-      showControls();
+      if (event.pointerType === 'touch') showControls();
+      else if (!document.body.classList.contains('video-controls-hidden')) transport.toggle();
     });
     video.addEventListener('dblclick', actions.fullscreen);
 
     return {
       ...transport,
+      showControls,
       load(url, { autoplay }) {
         transport.load(url);
         if (!autoplay) video.addEventListener('loadedmetadata', () => {
@@ -51,7 +56,6 @@
         showControls();
       },
       keydown(event) {
-        showControls();
         if (event.code === 'KeyF') actions.fullscreen();
         else return transport.keydown(event);
         return true;
