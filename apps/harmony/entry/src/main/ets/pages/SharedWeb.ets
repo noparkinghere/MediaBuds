@@ -1,3 +1,4 @@
+import { window } from '@kit.ArkUI';
 import webview from '@ohos.web.webview';
 import picker from '@ohos.file.picker';
 import fs from '@ohos.file.fs';
@@ -62,6 +63,7 @@ class NativeBridge {
 struct SharedWeb {
   private controller: webview.WebviewController = new webview.WebviewController();
   private fullscreenHandler: FullScreenExitHandler | null = null;
+  private fullscreenUpdate: Promise<void> = Promise.resolve();
   private bridge: NativeBridge = new NativeBridge((message: string) => this.handle(message));
   private data: preferences.Preferences | null = null;
   private items: Array<MediaItem> = [];
@@ -354,6 +356,9 @@ struct SharedWeb {
       } else if (url.endsWith('/ui/media-views.css')) {
         response.setResponseData($rawfile('ui/media-views.css'));
         response.setResponseMimeType('text/css');
+      } else if (url.endsWith('/ui/app-icon.png')) {
+        response.setResponseData($rawfile('ui/app-icon.png'));
+        response.setResponseMimeType('image/png');
       } else if (url.endsWith('/ui/mobile-bridge.js')) {
         response.setResponseData($rawfile('ui/mobile-bridge.js'));
         response.setResponseMimeType('application/javascript');
@@ -420,15 +425,26 @@ struct SharedWeb {
     return true;
   }
 
+  private updateFullscreen(handler: FullScreenExitHandler | null): void {
+    this.fullscreenHandler = handler;
+    this.fullscreenUpdate = this.fullscreenUpdate.then(async () => {
+      const context = this.getUIContext().getHostContext();
+      if (!context) return;
+      const mainWindow = await window.getLastWindow(context);
+      await mainWindow.setWindowSystemBarEnable(this.fullscreenHandler ? [] : ['status', 'navigation']);
+    }).catch((error: Error) => { console.warn(`无法更新全屏系统栏：${error.message}`); });
+  }
+
   build() {
     Column() {
       Web({ src: $rawfile('ui/index.html'), controller: this.controller })
         .javaScriptAccess(true)
         .domStorageAccess(true)
+        .mediaPlayGestureAccess(false)
         .javaScriptProxy({ object: this.bridge, name: 'MediaBudsNative', methodList: ['invoke'], controller: this.controller })
         .onInterceptRequest((event: OnInterceptRequestEvent) => this.mediaResponse(event))
-        .onFullScreenEnter((event) => { this.fullscreenHandler = event.handler; })
-        .onFullScreenExit(() => { this.fullscreenHandler = null; })
+        .onFullScreenEnter((event) => { this.updateFullscreen(event.handler); })
+        .onFullScreenExit(() => { this.updateFullscreen(null); })
         .width('100%').height('100%')
     }.width('100%').height('100%')
   }
