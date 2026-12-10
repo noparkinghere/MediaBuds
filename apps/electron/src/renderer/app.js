@@ -48,7 +48,8 @@
   const views = {
     video: window.createVideoView($('video-view'), actions),
     audio: window.createAudioView($('audio-view'), actions),
-    image: window.createImageView($('image-view'), actions)
+    image: window.createImageView($('image-view'), actions),
+    online: { clear: () => $('online-view').replaceChildren() }
   };
   let activeView = null;
   let focused = false;
@@ -94,11 +95,46 @@
     $('toggle-library').focus({ preventScroll: true });
   }
   function showView() {
-    for (const kind of Object.keys(views)) $(`${kind}-view`).hidden = selected?.kind !== kind;
-    document.body.dataset.mediaKind = selected?.kind || '';
-    $('stage').parentElement.classList.toggle('hidden', Boolean(selected));
-    for (const id of ['close-current', 'favorite-button', 'add-to-list', 'track-title'])
+    const kind = activeView === views.online ? 'online' : selected?.kind || '';
+    for (const view of Object.keys(views)) $(`${view}-view`).hidden = kind !== view;
+    document.body.dataset.mediaKind = kind;
+    $('stage').parentElement.classList.toggle('hidden', Boolean(kind));
+    for (const id of ['close-current', 'favorite-button', 'add-to-list'])
       $(id).classList.toggle('hidden', !selected);
+    $('track-title').classList.toggle('hidden', !kind);
+    $('open-online').textContent = kind === 'online' ? '更换链接' : '打开 B 站链接';
+  }
+  async function openOnline() {
+    try {
+      if (typeof api.onlinePlaybackAvailable === 'function' && !await api.onlinePlaybackAvailable())
+        throw new Error('请更新 Android System WebView 后再在线播放');
+      const input = await ask('在线播放', '粘贴 B 站视频、番剧或 b23.tv 分享链接', '', { link: true });
+      if (input === null) return;
+      const request = ++selectionRequest;
+      let parsed = window.parseBilibili(input);
+      if (parsed.shortCode) parsed = window.parseBilibili(await api.resolveBilibiliShortLink(parsed.shortCode));
+      if (request !== selectionRequest) return;
+      if (!parsed.playerUrl) throw new Error('短链接没有指向可播放的 B 站视频');
+
+      selectionSerial++;
+      activeView?.clear();
+      selected = null;
+      activeView = views.online;
+      showView();
+      updateSelectionHighlights();
+      updateFavoriteButton();
+      const title = $('track-title');
+      title.textContent = title.title = `B 站 · ${parsed.id}`;
+      const player = document.createElement('iframe');
+      player.title = '哔哩哔哩播放器';
+      player.sandbox = 'allow-scripts allow-same-origin';
+      const playerOrigins = 'https://player.bilibili.com https://www.bilibili.com';
+      player.allow = `autoplay ${playerOrigins}; fullscreen ${playerOrigins}`;
+      player.allowFullscreen = true;
+      player.src = parsed.playerUrl;
+      $('online-view').replaceChildren(player);
+      setFocused(true);
+    } catch (error) { notify(error.message || String(error)); }
   }
   function queueItems() {
     const items = queueListId === 'all' ? visibleRecords() : treeSorted(listItems(listFor(queueListId)));
@@ -148,12 +184,16 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => $('toast').classList.add('hidden'), 3500);
   }
-  function ask(title, message, value) {
+  function ask(title, message, value, { link = false } = {}) {
     if (dialogResolve) return Promise.resolve(null);
     $('dialog-title').textContent = title;
     $('dialog-message').textContent = message;
     const input = $('dialog-input');
     input.classList.toggle('hidden', value === undefined);
+    input.maxLength = link ? 2048 : 60;
+    input.inputMode = link ? 'url' : 'text';
+    input.placeholder = link ? 'https://www.bilibili.com/video/BV…' : '';
+    input.setAttribute('aria-label', link ? 'B 站视频链接' : '输入名称');
     input.value = value === undefined ? '' : value;
     $('dialog-backdrop').classList.remove('hidden');
     if (value !== undefined) setTimeout(() => input.focus(), 0);
@@ -773,7 +813,7 @@
       document.body.classList.toggle('layout-mobile', next === 'mobile');
       document.body.classList.toggle('layout-desktop', next === 'desktop');
       document.body.classList.remove('library-open');
-      if (next === 'mobile' && !selected) document.body.classList.add('library-open');
+      if (next === 'mobile' && !activeView) document.body.classList.add('library-open');
     }
   }
   $('import-button').addEventListener('click', importFiles);
@@ -806,6 +846,9 @@
   $('favorite-button').addEventListener('click', toggleFavorite);
   $('add-to-list').addEventListener('click', addToList);
   $('welcome-import').addEventListener('click', importFiles);
+  $('open-online').addEventListener('click', openOnline);
+  $('welcome-online').addEventListener('click', openOnline);
+  $('library-online').addEventListener('click', openOnline);
   $('search').addEventListener('input', () => {
     if ($('search').value.trim()) setMediaExpanded(true);
     renderList(); updateViewQueue();
@@ -856,7 +899,7 @@
       return;
     }
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLButtonElement || dialogResolve) return;
-    if (activeView?.keydown(event)) event.preventDefault();
+    if (activeView?.keydown?.(event)) event.preventDefault();
   });
   addEventListener('resize', updateLayout);
   updateLayout();

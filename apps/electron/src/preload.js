@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('mediaBuds', {
   ...(process.platform === 'win32' && { windowAction: (action) => call('windowAction', action) }),
   associationGuideAvailable: () => call('associationGuideAvailable'),
   openAssociationGuide: () => call('openAssociationGuide'),
+  resolveBilibiliShortLink: (code) => call('resolveBilibiliShortLink', code),
   list: () => call('list'),
   takePendingOpen: () => call('takePendingOpen'),
   onExternalOpen: (callback) => {

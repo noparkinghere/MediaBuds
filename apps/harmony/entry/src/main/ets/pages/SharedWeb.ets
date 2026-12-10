@@ -1,5 +1,7 @@
 import { window } from '@kit.ArkUI';
 import webview from '@ohos.web.webview';
+import deviceInfo from '@ohos.deviceInfo';
+import http from '@ohos.net.http';
 import picker from '@ohos.file.picker';
 import fs from '@ohos.file.fs';
 import preferences from '@ohos.data.preferences';
@@ -217,6 +219,8 @@ struct SharedWeb {
     const id = String(request.args[0]);
     switch (request.method) {
       case 'list': return JSON.stringify(this.items);
+      case 'onlinePlaybackAvailable': return 'true';
+      case 'resolveBilibiliShortLink': return JSON.stringify(await this.resolveBilibiliShortLink(id));
       case 'takePendingOpen': {
         const uri = ExternalOpenState.pendingUri;
         const type = ExternalOpenState.pendingType;
@@ -329,6 +333,30 @@ struct SharedWeb {
     }
   }
 
+  private async resolveBilibiliShortLink(code: string): Promise<string> {
+    if (!/^[A-Za-z0-9]{1,40}$/.test(code)) throw new Error('B 站短链接无效');
+    if (deviceInfo.sdkApiVersion < 23) throw new Error('此鸿蒙版本请粘贴 B 站完整视频地址');
+    const request = http.createHttp();
+    let location = '';
+    request.on('headersReceive', (headers: object) => {
+      const values = headers as Record<string, string>;
+      const key = Object.keys(values).find((name: string) => name.toLowerCase() === 'location');
+      if (key) location = values[key];
+    });
+    try {
+      await request.request(`https://b23.tv/${code}`, {
+        method: http.RequestMethod.HEAD, connectTimeout: 5000, readTimeout: 5000,
+        usingCache: false, maxRedirects: 0
+      });
+    } catch (_) {
+      // The HTTP client reports the Location header before rejecting the redirect.
+    } finally {
+      request.destroy();
+    }
+    if (!location) throw new Error('无法解析 B 站短链接，请粘贴完整视频地址');
+    return location;
+  }
+
   private async handle(message: string): Promise<void> {
     let id = 0;
     try {
@@ -342,11 +370,17 @@ struct SharedWeb {
     }
   }
 
-  private mediaResponse(event: OnInterceptRequestEvent): WebResourceResponse {
+  private mediaResponse(event: OnInterceptRequestEvent): WebResourceResponse | null {
     const request = event.request;
     const url = request.getRequestUrl();
     const response = new WebResourceResponse();
     if (!url.startsWith('https://mediabuds.local/media/')) {
+      if (!request.isMainFrame() && url.startsWith('https://')) return null;
+      if (!url.startsWith('resource://rawfile/ui/')) {
+        response.setResponseCode(404);
+        response.setResponseData('');
+        return response;
+      }
       if (url.endsWith('/ui/index.html')) {
         response.setResponseData($rawfile('ui/index.html'));
         response.setResponseMimeType('text/html');
@@ -363,7 +397,7 @@ struct SharedWeb {
         response.setResponseData($rawfile('ui/mobile-bridge.js'));
         response.setResponseMimeType('application/javascript');
       } else if (url.endsWith('/ui/media-transport.js') || url.endsWith('/ui/video-view.js') ||
-        url.endsWith('/ui/audio-view.js') || url.endsWith('/ui/image-view.js')) {
+        url.endsWith('/ui/audio-view.js') || url.endsWith('/ui/image-view.js') || url.endsWith('/ui/bilibili.js')) {
         response.setResponseData($rawfile('ui/' + url.substring(url.lastIndexOf('/') + 1)));
         response.setResponseMimeType('application/javascript');
       } else if (url.endsWith('/ui/app.js')) {
@@ -441,7 +475,10 @@ struct SharedWeb {
         .javaScriptAccess(true)
         .domStorageAccess(true)
         .mediaPlayGestureAccess(false)
-        .javaScriptProxy({ object: this.bridge, name: 'MediaBudsNative', methodList: ['invoke'], controller: this.controller })
+        .javaScriptProxy({
+          object: this.bridge, name: 'MediaBudsNative', methodList: ['invoke'], controller: this.controller,
+          permission: '{"javascriptProxyPermission":{"urlPermissionList":[{"scheme":"resource","host":"rawfile","port":"","path":"/ui/index.html"}]}}'
+        })
         .onInterceptRequest((event: OnInterceptRequestEvent) => this.mediaResponse(event))
         .onFullScreenEnter((event) => { this.updateFullscreen(event.handler); })
         .onFullScreenExit(() => { this.updateFullscreen(null); })

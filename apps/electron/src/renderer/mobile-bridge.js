@@ -13,16 +13,20 @@
       const id = ++sequence;
       pending.set(id, { resolve, reject });
       const native = window.MediaBudsNative;
-      if (!native || typeof native.invoke !== 'function') {
+      if (!native || (typeof native.invoke !== 'function' && typeof native.postMessage !== 'function')) {
         pending.delete(id);
         reject(new Error('未连接到本地播放器'));
         return;
       }
-      native.invoke(JSON.stringify({ id, method, args }));
+      const message = JSON.stringify({ id, method, args });
+      if (typeof native.postMessage === 'function') native.postMessage(message);
+      else native.invoke(message);
     });
   }
   window.mediaBuds = {
     list: () => invoke('list'),
+    onlinePlaybackAvailable: () => invoke('onlinePlaybackAvailable'),
+    resolveBilibiliShortLink: (code) => invoke('resolveBilibiliShortLink', code),
     takePendingOpen: () => invoke('takePendingOpen'),
     onExternalOpen: (callback) => {
       const listener = () => callback();

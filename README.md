@@ -1,6 +1,6 @@
 # MediaBuds
 
-MediaBuds 是离线本地媒体伴侣，支持音频、视频和图片。Windows、Android 和 HarmonyOS 使用同一份 HTML/CSS/JavaScript 界面，系统文件选择、媒体存储和读取由各端原生外壳提供。界面根据宽高比在双栏和抽屉式单栏之间切换，窗口缩放和设备旋转使用相同规则。
+MediaBuds 支持本地音频、视频、图片和 B 站在线播放。Windows、Android 和 HarmonyOS 使用同一份 HTML/CSS/JavaScript 界面，系统文件选择、媒体存储和读取由各端原生外壳提供。界面根据宽高比在双栏和抽屉式单栏之间切换，窗口缩放和设备旋转使用相同规则。
 
 ## 功能
 
@@ -12,7 +12,8 @@ MediaBuds 是离线本地媒体伴侣，支持音频、视频和图片。Windows
 - 音频显示曲目名称、播放状态、同类队列与下一首，播放队列结束时停止。交互参考 [Amberol](https://apps.gnome.org/Amberol/)。
 - 图片支持适应窗口、原始大小、滚轮或双指缩放、拖拽、旋转、全屏、左右切换和 3/5/8/12 秒幻灯片。交互参考 [Loupe](https://apps.gnome.org/Loupe/) 和 [图片浏览调研](docs/image-viewer-research.md)。
 - 媒体字节按 Range 请求分段读取，支持大文件拖动进度。
-- 完全本地运行，无账号和服务器。Windows 和 Android 媒体库保存原文件引用；鸿蒙将导入文件复制到应用私有目录。移除媒体库项目不会删除 Windows 或 Android 原文件。
+- 点击「打开 B 站链接」后粘贴视频地址、BV / AV 号或番剧播放页，使用 B 站官方播放器在线观看。多分 P 视频可通过链接中的 `?p=2` 选择分集。分享短链需要联网展开，HarmonyOS API 23 以下请粘贴完整播放页地址。视频是否允许嵌入由 B 站决定。
+- 本地媒体库可离线使用。Windows 和 Android 媒体库保存原文件引用；鸿蒙将导入文件复制到应用私有目录。移除媒体库项目不会删除 Windows 或 Android 原文件。
 - 顶部主题菜单可选择跟随系统、浅色或深色；选择保存在当前设备上。媒体搜索、筛选、播放列表和导入功能位于侧边栏。
 
 目前可识别并导入 MP3、M4A、AAC、WAV、FLAC、OGG、Opus、WMA、AIFF、MP4、M4V、MOV、WebM、MKV、AVI、WMV、FLV、MPEG、MPG、3GP。**可导入不等于保证能播放**：实际解码仍依赖 Electron、Android WebView 或鸿蒙 ArkWeb。Windows 已用 H.264/AAC MP4 实际验证；Android 模拟器已验证 WAV 和 MP4。AVI、WMV、FLV 等 PotPlayer 常见格式尚没有跨三端的完整解码能力。详细调研和实现路线见 [格式支持调研](docs/format-support.md)。

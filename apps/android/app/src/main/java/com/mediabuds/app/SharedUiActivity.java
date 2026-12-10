@@ -23,12 +23,18 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.io.FilterInputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Collections;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -38,6 +44,7 @@ public final class SharedUiActivity extends Activity {
     private static final int EXPORT_PLAYLIST = 43;
     private static final int IMPORT_PLAYLIST = 44;
     private WebView webView;
+    private boolean onlinePlayback;
     private FrameLayout content;
     private View fullscreenView;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
@@ -56,6 +63,7 @@ public final class SharedUiActivity extends Activity {
         catch (Exception ignored) { playlists = new JSONArray(); }
         acceptExternalIntent(getIntent());
         webView = new WebView(this);
+        onlinePlayback = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER);
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setAllowFileAccess(false);
@@ -90,11 +98,16 @@ public final class SharedUiActivity extends Activity {
         });
         webView.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !request.getUrl().toString().startsWith("file:///android_asset/ui/");
+                Uri url = request.getUrl();
+                if (request.isForMainFrame()) return !"file:///android_asset/ui/index.html".equals(url.toString());
+                return !onlinePlayback || !"https".equals(url.getScheme());
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri url = request.getUrl();
-                if (!"https".equals(url.getScheme()) || !"mediabuds.local".equals(url.getHost())) return null;
+                if (!"https".equals(url.getScheme()) || !"mediabuds.local".equals(url.getHost())) {
+                    if (onlinePlayback || url.toString().startsWith("file:///android_asset/ui/")) return null;
+                    return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
+                }
                 String range = null;
                 for (java.util.Map.Entry<String, String> header : request.getRequestHeaders().entrySet()) {
                     if ("range".equalsIgnoreCase(header.getKey())) { range = header.getValue(); break; }
@@ -102,7 +115,14 @@ public final class SharedUiActivity extends Activity {
                 return serveMedia(url, range);
             }
         });
-        webView.addJavascriptInterface(new Bridge(), "MediaBudsNative");
+        Bridge bridge = new Bridge();
+        if (onlinePlayback) {
+            WebViewCompat.addWebMessageListener(webView, "MediaBudsNative", Collections.singleton("file://"),
+                    (view, message, sourceOrigin, isMainFrame, replyProxy) -> {
+                        if (isMainFrame && "file:///android_asset/ui/index.html".equals(view.getUrl()))
+                            bridge.invoke(message.getData());
+                    });
+        } else webView.addJavascriptInterface(bridge, "MediaBudsNative");
         content = new FrameLayout(this);
         content.setBackgroundColor(0xff101318);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -170,6 +190,14 @@ public final class SharedUiActivity extends Activity {
                     id = request.getInt("id");
                     JSONArray args = request.getJSONArray("args");
                     switch (request.getString("method")) {
+                        case "onlinePlaybackAvailable": reply(id, onlinePlayback, null); break;
+                        case "resolveBilibiliShortLink": {
+                            String code = args.getString(0);
+                            if (!onlinePlayback || !code.matches("[A-Za-z0-9]{1,40}"))
+                                throw new IllegalArgumentException("B 站短链接无效");
+                            resolveBilibiliShortLink(id, code);
+                            break;
+                        }
                         case "list": {
                             JSONArray publicItems = new JSONArray();
                             for (int i = 0; i < items.length(); i++) publicItems.put(publicItem(items.getJSONObject(i)));
@@ -283,6 +311,34 @@ public final class SharedUiActivity extends Activity {
                 } catch (Exception error) { reply(id, null, error); }
             });
         }
+    }
+
+    private void resolveBilibiliShortLink(int id, String code) {
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            String address = null;
+            try {
+                URL shortUrl = new URL("https://b23.tv/" + code);
+                connection = (HttpURLConnection) shortUrl.openConnection();
+                connection.setRequestMethod("HEAD");
+                connection.setInstanceFollowRedirects(false);
+                connection.setConnectTimeout(5000);
+                connection.setReadTimeout(5000);
+                int status = connection.getResponseCode();
+                String location = connection.getHeaderField("Location");
+                if (status >= 300 && status < 400 && location != null && !location.isEmpty())
+                    address = new URL(shortUrl, location).toString();
+            } catch (java.io.IOException ignored) {
+                // The user can retry with the full video link.
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+            String result = address;
+            runOnUiThread(() -> {
+                if (!isDestroyed()) reply(id, result, result == null
+                        ? new java.io.IOException("无法解析 B 站短链接，请粘贴完整视频地址") : null);
+            });
+        }, "MediaBuds-short-link").start();
     }
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);

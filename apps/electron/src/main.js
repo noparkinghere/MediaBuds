@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, protocol } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, net, protocol } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -372,6 +372,31 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
     } catch (_) { return new Response('Not found', { status: 404 }); }
   });
   handle('list', () => store.list());
+  handle('resolveBilibiliShortLink', (code) => {
+    if (typeof code !== 'string' || !/^[A-Za-z0-9]{1,40}$/.test(code)) throw new Error('B 站短链接无效');
+    return new Promise((resolve, reject) => {
+      const request = net.request({ url: `https://b23.tv/${code}`, method: 'HEAD', redirect: 'manual' });
+      const timeout = setTimeout(() => {
+        reject(new Error('B 站短链接请求超时，请粘贴完整视频地址'));
+        request.abort();
+      }, 8000);
+      request.once('redirect', (_status, _method, url) => {
+        clearTimeout(timeout);
+        resolve(url);
+        request.abort();
+      });
+      request.once('response', (response) => {
+        clearTimeout(timeout);
+        response.resume();
+        reject(new Error('B 站短链接没有返回视频地址'));
+      });
+      request.once('error', () => {
+        clearTimeout(timeout);
+        reject(new Error('无法访问 B 站短链接，请检查网络或复制完整视频地址'));
+      });
+      request.end();
+    });
+  });
   handle('associationGuideAvailable', () => associationGuide.available);
   ipcMain.handle('mediabuds:openAssociationGuide', (event) => {
     if (event.sender === mainWindow?.webContents) associationGuide.open(mainWindow);
