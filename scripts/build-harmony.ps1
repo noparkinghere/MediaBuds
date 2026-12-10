@@ -1,5 +1,6 @@
 ﻿$ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+$version = (Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw | ConvertFrom-Json).version
 & node (Join-Path $root 'packages/ui/scripts/sync.js') --check
 if ($LASTEXITCODE -ne 0) { throw '共享界面未同步' }
 if (-not $env:DEVECO_HOME) { $env:DEVECO_HOME = 'D:\Program Files\Huawei\DevEco Studio' }
@@ -14,4 +15,4 @@ try {
 } finally { Pop-Location }
 $destination = Join-Path $root 'release/HarmonyOS'
 New-Item -ItemType Directory -Force -Path $destination | Out-Null
-Copy-Item -LiteralPath (Join-Path $root 'apps/harmony/entry/build/default/outputs/default/entry-default-unsigned.hap') -Destination (Join-Path $destination 'MediaBuds-Harmony-0.2.0-unsigned.hap') -Force
+Copy-Item -LiteralPath (Join-Path $root 'apps/harmony/entry/build/default/outputs/default/entry-default-unsigned.hap') -Destination (Join-Path $destination "MediaBuds-Harmony-${version}-unsigned.hap") -Force

@@ -44,6 +44,9 @@
 !macroend
 
 !macro customInstall
+  FileOpen $0 "$INSTDIR\resources\mediabuds-install-scope" w
+  FileWrite $0 "$installMode"
+  FileClose $0
   WriteRegStr SHELL_CONTEXT "Software\MediaBuds\Capabilities" "ApplicationName" "MediaBuds"
   WriteRegStr SHELL_CONTEXT "Software\MediaBuds\Capabilities" "ApplicationDescription" "MediaBuds local media player"
   WriteRegStr SHELL_CONTEXT "Software\RegisteredApplications" "MediaBuds" "Software\MediaBuds\Capabilities"

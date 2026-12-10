@@ -1,8 +1,13 @@
 const path = require('node:path');
 
-const AUDIO = new Set(['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus', 'wma', 'aiff']);
-const VIDEO = new Set(['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'wmv', 'flv', 'mpeg', 'mpg', '3gp']);
-const IMAGE = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif']);
+const mediaExtensions = Object.freeze({
+  video: Object.freeze(['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'wmv', 'flv', 'mpeg', 'mpg', '3gp']),
+  audio: Object.freeze(['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus', 'wma', 'aiff']),
+  image: Object.freeze(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif'])
+});
+const AUDIO = new Set(mediaExtensions.audio);
+const VIDEO = new Set(mediaExtensions.video);
+const IMAGE = new Set(mediaExtensions.image);
 const IMAGE_MIME = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/bmp', 'image/avif']);
 
 function mediaKind(name, mime = '') {
@@ -29,4 +34,4 @@ function rangeFor(header, size, maxChunk = 2 * 1024 * 1024) {
   return { start, end: Math.min(requestedEnd, size - 1, start + maxChunk - 1), partial: true };
 }
 
-module.exports = { mediaKind, safeTitle, rangeFor };
+module.exports = { mediaExtensions, mediaKind, safeTitle, rangeFor };

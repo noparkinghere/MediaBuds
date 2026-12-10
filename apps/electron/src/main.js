@@ -7,12 +7,14 @@ const { Readable } = require('node:stream');
 const { MediaStore } = require('./store');
 const { collectMedia } = require('./folder');
 const { mediaPathsFromArgs } = require('./external-open');
+const { createAssociationGuide } = require('./association-guide');
 const { runExternalOpenSmoke } = require('./smoke-file-open');
-const { rangeFor } = require('@mediabuds/core');
+const { mediaExtensions, rangeFor } = require('@mediabuds/core');
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'mediabuds', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
 let store;
 let mainWindow;
+let associationGuide;
 const pendingOpenPaths = new Set();
 const externalOpenSmoke = process.argv.includes('--smoke-open');
 const uiSmoke = process.argv.includes('--smoke-ui');
@@ -29,7 +31,9 @@ if (!hasSingleInstanceLock) app.quit();
 else {
   for (const source of mediaPathsFromArgs(process.argv.slice(1))) pendingOpenPaths.add(source);
   app.on('second-instance', (_event, commandLine) => {
-    for (const source of mediaPathsFromArgs(commandLine.slice(1))) pendingOpenPaths.add(source);
+    const sources = mediaPathsFromArgs(commandLine.slice(1));
+    for (const source of sources) pendingOpenPaths.add(source);
+    if (sources.length) associationGuide?.close();
     if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.show();
@@ -103,10 +107,16 @@ function createWindow() {
         const heading = document.querySelector('.playlist-heading .playlist-toggle');
         if (!heading || heading.tagName === 'BUTTON' || !document.querySelector('#library-tree-content').getBoundingClientRect().height)
           throw new Error('媒体播放列表顶层不应折叠');
-        for (const row of document.querySelectorAll('.media-section-toggle, .playlist-chip')) {
+        const treeRows = [...document.querySelectorAll('.media-section-toggle, .playlist-chip')];
+        const labelStart = treeRows[0].querySelector('.tree-label').getBoundingClientRect().left;
+        for (const row of treeRows) {
           const rect = row.getBoundingClientRect();
           if (rect.left - tree.left > 1 || tree.right - rect.right > 8 || rect.height > 36)
             throw new Error('媒体库顶层行未占满可用宽度或间距过大');
+          const icon = row.querySelector('.tree-chevron').getBoundingClientRect();
+          const label = row.querySelector('.tree-label').getBoundingClientRect();
+          if (Math.abs(icon.y + icon.height / 2 - label.y - label.height / 2) > 1 || Math.abs(label.left - labelStart) > 1)
+            throw new Error('媒体库折叠图标和文字未对齐');
         }
         const defaultChip = document.querySelector('.playlist-chip[title="默认播放列表"]');
         if (!defaultChip || [...document.querySelectorAll('.playlist-chip')].some(item => item.textContent.includes('收藏')))
@@ -258,7 +268,40 @@ function createWindow() {
       })()`);
       if (!mobileSelection.previewOpen || !mobileSelection.playbackClosed)
         throw new Error(`竖屏列表单击预览或双击播放异常：${JSON.stringify(mobileSelection)}`);
-      console.log('关闭播放、目录排序、逐级右键操作、列表文件往返、重复导入文件夹和清空检查通过');
+      const guide = associationGuide.open(window);
+      if (guide.webContents.isLoadingMainFrame()) {
+        await new Promise((resolve) => guide.webContents.once('did-finish-load', resolve));
+      }
+      const guideResult = await guide.webContents.executeJavaScript(`(async () => {
+        for (let attempt = 0; !document.querySelector('#formats input') && attempt < 30; attempt++)
+          await new Promise(resolve => setTimeout(resolve, 50));
+        const counts = [];
+        const checkboxes = () => [...document.querySelectorAll('#formats input')];
+        counts.push(checkboxes().length);
+        if (checkboxes().some(input => input.checked)) throw new Error('首次引导应默认不勾选');
+        checkboxes()[0].click();
+        document.querySelector('#next').click();
+        counts.push(checkboxes().length);
+        document.querySelector('#select-all').click();
+        document.querySelector('#back').click();
+        if (!checkboxes()[0].checked) throw new Error('引导返回上一步丢失选择');
+        document.querySelector('#next').click();
+        if (!checkboxes().every(input => input.checked)) throw new Error('引导全选未保存');
+        document.querySelector('#next').click();
+        counts.push(checkboxes().length);
+        checkboxes()[0].click();
+        return { counts, review: document.querySelector('#selected-formats').textContent };
+      })()`);
+      const expectedCounts = Object.values(mediaExtensions).map((extensions) => extensions.length).join();
+      if (guideResult.counts.join() !== expectedCounts || !guideResult.review.includes('.mp4') ||
+          !guideResult.review.includes('.mp3') || !guideResult.review.includes('.jpg')) throw new Error('引导格式或汇总错误');
+      const closed = new Promise((resolve) => guide.once('closed', resolve));
+      await guide.webContents.executeJavaScript('document.querySelector("#next").click()');
+      await closed;
+      const preferences = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'association-guide.json'), 'utf8'));
+      if (associationGuide.needsWelcome() || preferences.extensions.length !== mediaExtensions.audio.length + 2)
+        throw new Error('引导完成状态未保存');
+      console.log('媒体库、播放列表和首次默认应用引导检查通过');
       app.exit(0);
     } catch (error) { console.error(error); app.exit(1); }
   });
@@ -288,6 +331,7 @@ function createWindow() {
 }
 if (hasSingleInstanceLock) app.whenReady().then(() => {
   if (process.platform === 'win32') app.setAppUserModelId('com.mediabuds.desktop');
+  associationGuide = createAssociationGuide({ smoke: uiSmoke });
   store = new MediaStore(path.join(app.getPath('userData'), 'library'));
   if (uiSmoke) {
     smokeMediaDir = path.join(smokeDataDir, 'samples');
@@ -328,6 +372,10 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
     } catch (_) { return new Response('Not found', { status: 404 }); }
   });
   handle('list', () => store.list());
+  handle('associationGuideAvailable', () => associationGuide.available);
+  ipcMain.handle('mediabuds:openAssociationGuide', (event) => {
+    if (event.sender === mainWindow?.webContents) associationGuide.open(mainWindow);
+  });
   ipcMain.handle('mediabuds:windowAction', (event, action) => {
     const window = BrowserWindow.fromWebContents(event.sender);
     if (!window || window !== mainWindow) return;
@@ -343,7 +391,7 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
     return store.import(sources);
   });
   handle('importFiles', async () => {
-    const result = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'], filters: [{ name: '媒体文件', extensions: ['mp3','m4a','aac','wav','flac','ogg','opus','wma','aiff','mp4','m4v','mov','webm','mkv','avi','wmv','flv','mpeg','mpg','3gp','jpg','jpeg','png','gif','webp','bmp','avif'] }] });
+    const result = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'], filters: [{ name: '媒体文件', extensions: Object.values(mediaExtensions).flat() }] });
     return result.canceled ? [] : store.import(result.filePaths);
   });
   handle('importFolder', async () => {
@@ -383,6 +431,8 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
     return JSON.parse(fs.readFileSync(result.filePaths[0], 'utf8'));
   });
   createWindow();
+  if (!uiSmoke && !basicSmoke && !externalOpenSmoke && !pendingOpenPaths.size && associationGuide.needsWelcome())
+    associationGuide.open(mainWindow);
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });

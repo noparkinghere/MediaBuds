@@ -201,13 +201,16 @@
       button.type = 'button';
       button.className = `playlist-chip${activeList === list.id ? ' active' : ''}`;
       button.setAttribute('aria-expanded', String(expandedListIds.has(list.id)));
+      const chevron = document.createElement('span');
+      chevron.className = 'tree-chevron';
+      chevron.setAttribute('aria-hidden', 'true');
       const title = document.createElement('span');
-      title.className = 'playlist-title';
-      title.textContent = `${expandedListIds.has(list.id) ? '▾' : '▸'}  ${list.name}`;
+      title.className = 'tree-label playlist-title';
+      title.textContent = list.name;
       const count = document.createElement('span');
       count.className = 'playlist-count';
       count.textContent = `${list.mediaIds.length} 项`;
-      button.append(title, count);
+      button.append(chevron, title, count);
       button.title = list.name;
       button.addEventListener('click', () => {
         activeList = list.id;
@@ -401,7 +404,13 @@
         details.open = !closedFolders.has(closedKey);
         details.addEventListener('toggle', () => { if (details.open) closedFolders.delete(closedKey); else closedFolders.add(closedKey); });
         const summary = document.createElement('summary');
-        summary.textContent = name;
+        const chevron = document.createElement('span');
+        chevron.className = 'tree-chevron';
+        chevron.setAttribute('aria-hidden', 'true');
+        const title = document.createElement('span');
+        title.className = 'tree-label';
+        title.textContent = name;
+        summary.append(chevron, title);
         bindContextMenu(summary, () => folderActions(list.id, key));
         details.append(summary);
         append(details, child, key);
@@ -810,6 +819,12 @@
 
   $('close-current').addEventListener('click', closeCurrent);
   $('back-to-library').addEventListener('click', closeCurrent);
+  if (typeof api.associationGuideAvailable === 'function') {
+    const button = $('association-guide');
+    api.associationGuideAvailable().then((available) => { button.hidden = !available; })
+      .catch((error) => notify(error.message));
+    button.addEventListener('click', () => api.openAssociationGuide().catch((error) => notify(error.message)));
+  }
   if (typeof api.windowAction === 'function') {
     const windowControls = $('window-controls');
     windowControls.classList.remove('hidden');

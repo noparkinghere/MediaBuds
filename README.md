@@ -37,6 +37,10 @@ npm run build:harmony
 
 `npm run build:all` 顺序执行共享检查和三端构建。产物位于 `release/Windows/`、`release/Android/`、`release/HarmonyOS/`。Android 构建生成调试签名 APK；鸿蒙构建生成未签名 HAP，需要按目标设备要求签名后安装。
 
+Windows 安装向导可选择「仅为当前用户安装」或「为所有用户安装」，并可更改安装目录。首次安装默认选中当前用户。选择所有用户时，Windows 会在需要时请求管理员权限。
+
+安装版首次启动会打开默认应用引导，视频、音频和图片各有一页。勾选要交给 MediaBuds 的格式后，在 Windows 默认应用设置中逐项确认。可以跳过引导，也可以在媒体库顶部通过「默认应用」重新打开。
+
 `packages/ui/src/` 是共享界面源码。媒体库和视图路由位于 `app.js`，`video-view.js`、`audio-view.js` 和 `image-view.js` 分别管理三种媒体的视图生命周期，音视频复用 `media-transport.js` 的播放控件。修改后运行 `npm run sync:ui` 同步三端资源。
 
 `packages/core/` 保存共用的媒体类型与 Range 规则。`apps/electron/`、`apps/android/`、`apps/harmony/` 是原生外壳。
