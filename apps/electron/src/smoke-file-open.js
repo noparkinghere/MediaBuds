@@ -69,6 +69,21 @@ async function recordVideo(window, target) {
   fs.writeFileSync(target, Buffer.from(bytes));
 }
 
+async function verifyVideoEdges(window) {
+  const capture = await window.webContents.capturePage(undefined, { stayHidden: true });
+  const { width, height } = capture.getSize();
+  const pixels = capture.toBitmap();
+  const x = Math.floor(width / 2);
+  const pixel = (y) => {
+    const offset = (y * width + x) * 4;
+    return [...pixels.subarray(offset, offset + 3)];
+  };
+  const middle = pixel(Math.floor(height / 2));
+  const bars = [pixel(8), pixel(height - 9)].some(edge =>
+    edge.length !== 3 || edge.some((channel, index) => Math.abs(channel - middle[index]) > 12));
+  if (middle.length !== 3 || Math.max(...middle) < 60 || bars) throw new Error('极简模式窗口边缘未显示视频画面');
+}
+
 async function verifySpeedExport(window, kind, filePath) {
   const controls = `#${kind}-view .av-controls`;
   await window.webContents.executeJavaScript(`(() => {
@@ -166,7 +181,9 @@ async function runExternalOpenSmoke({ app, window, firstPath }) {
       && getComputedStyle(document.querySelector('.app-topbar')).display === 'none';
   })()`);
   if (!overlay) throw new Error('视频画面未铺满窗口或浮层控件未恢复');
+  await verifyVideoEdges(window);
   await waitFor(window, 'document.body.classList.contains("video-controls-hidden") && document.querySelector("#video").paused', '暂停时视频控件没有自动隐藏');
+  await verifyVideoEdges(window);
   await window.webContents.executeJavaScript('document.querySelector("#video").dispatchEvent(new PointerEvent("pointermove", { bubbles: true }))');
   const fullscreenButton = 'document.querySelector("#video-view .av-options button:last-child").click()';
   await window.webContents.executeJavaScript(fullscreenButton, true);

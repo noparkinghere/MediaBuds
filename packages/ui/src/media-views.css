@@ -191,6 +191,17 @@ body.media-focus .player-header { height: 52px; padding-inline: 14px; }
 body.custom-window.media-focus:not(:fullscreen) .player-header { padding-right: 134px; }
 body.custom-window.media-focus .window-controls { color: var(--text); }
 body[data-media-kind="audio"] .view-title { display: none; }
+body.media-focus[data-media-kind="video"] .video-view {
+  position: absolute;
+  inset: 0;
+}
+body.media-focus[data-media-kind="video"] .video-view video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
 body.media-focus[data-media-kind="video"] .player-header {
   position: absolute;
   z-index: 2;
@@ -209,12 +220,14 @@ body.media-focus[data-media-kind="video"] :is(.window-controls button, .player-h
 }
 body.media-focus[data-media-kind="video"] .video-view .av-controls {
   position: absolute;
+  z-index: 1;
   inset: auto 0 0;
   padding-top: 22px;
   padding-bottom: max(12px, env(safe-area-inset-bottom));
   background: transparent;
   text-shadow: 0 1px 3px #000c;
 }
+body.media-focus[data-media-kind="video"] .video-view .av-play:not(:hover) { background: transparent; }
 body.media-focus[data-media-kind="video"] .player-header,
 body.media-focus[data-media-kind="video"] .video-view .av-controls,
 body.media-focus[data-media-kind="video"] .window-controls { transition: opacity .18s; }
