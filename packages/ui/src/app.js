@@ -46,7 +46,8 @@
   const pane = document.querySelector('.player-pane');
   const speedExporter = window.createSpeedExporter(api, notify);
   const actions = { adjacent, fullscreen: toggleFullscreen, notify, speedExporter,
-    currentItem: () => selected };
+    currentItem: () => selected, favorite: () => toggleFavorite({ addOnly: true }),
+    windowDrag: api.videoWindowDrag, resetVideoWindow };
   const views = {
     video: window.createVideoView($('video-view'), actions),
     audio: window.createAudioView($('audio-view'), actions),
@@ -67,6 +68,14 @@
         if (document.fullscreenEnabled) await document.body.requestFullscreen();
       }
     } catch (_) { notify('当前设备无法切换全屏'); }
+  }
+  async function resetVideoWindow() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      if (activeView !== views.video) return;
+      setFocused(true);
+      await api.windowAction?.('reset-video');
+    } catch (error) { notify(error.message); }
   }
   function setFocused(value) {
     focused = value;
@@ -575,10 +584,11 @@
     try { activeList = id; expandedListIds.add(id); setMediaExpanded(false); await savePlaylists(); }
     catch (error) { notify(error.message || String(error)); }
   }
-  async function toggleFavorite() {
+  async function toggleFavorite({ addOnly = false } = {}) {
     if (!selected) return;
     const ids = listFor('favorites').mediaIds;
     const index = ids.indexOf(selected.id);
+    if (index >= 0 && addOnly) { notify('已在收藏中'); return; }
     if (index < 0) ids.push(selected.id); else ids.splice(index, 1);
     const favorite = listFor('favorites');
     if (!favorite.paths) favorite.paths = {};
@@ -912,16 +922,22 @@
   $('scrim').addEventListener('click', () => document.body.classList.remove('library-open'));
 
   document.addEventListener('keydown', (event) => {
+    if ($('online-services').open || $('speed-export').open) return;
     if (event.code === 'Escape') {
       if (!$('theme-menu').hidden) { closeThemeMenu(); $('theme-toggle').focus(); }
       else if (dialogResolve) finishDialog(null);
-      else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-      else if (focused && activeView === views.video) toggleVideoMode().catch(error => notify(error.message));
-      else if (focused) closeCurrent();
+      else if (document.fullscreenElement) {
+        event.preventDefault();
+        document.exitFullscreen().catch(() => {});
+      } else if (focused && activeView !== views.video) closeCurrent();
       else document.body.classList.remove('library-open');
       return;
     }
-    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLButtonElement || dialogResolve) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (dialogResolve || target?.closest('input:not([type="range"]), textarea, [contenteditable="true"]')) return;
+    const control = target?.closest('button, input[type="range"], select');
+    if (control && (activeView !== views.video || (control.matches(':focus-visible') &&
+        ['Space', 'Enter', 'NumpadEnter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.code)))) return;
     if (activeView?.keydown?.(event)) event.preventDefault();
   });
   addEventListener('resize', updateLayout);

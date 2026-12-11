@@ -50,6 +50,14 @@
     function shiftTime(seconds) {
       if (!seek.disabled) media.currentTime = Math.max(0, Math.min(media.duration, media.currentTime + seconds));
     }
+    function setVolume(value) {
+      media.volume = Math.max(0, Math.min(1, value));
+      media.muted = false;
+    }
+    function setRate(rate) {
+      speed.value = String(rate);
+      media.defaultPlaybackRate = media.playbackRate = rate;
+    }
     for (const event of ['timeupdate', 'durationchange', 'emptied']) media.addEventListener(event, updateTime);
     for (const event of ['play', 'pause', 'ended', 'emptied']) media.addEventListener(event, updatePlay);
     media.addEventListener('ended', () => { if (media.ended) adjacent(1, true, true); });
@@ -68,9 +76,7 @@
     action('previous').addEventListener('click', () => adjacent(-1, true));
     action('next').addEventListener('click', () => adjacent(1, true));
     action('mute').addEventListener('click', () => { media.muted = !media.muted; });
-    speed.addEventListener('change', () => {
-      media.defaultPlaybackRate = media.playbackRate = Number(speed.value);
-    });
+    speed.addEventListener('change', () => setRate(Number(speed.value)));
     exportSpeed.addEventListener('click', () => {
       const item = currentItem();
       if (item?.kind === media.localName && media.currentSrc)
@@ -79,10 +85,7 @@
     seek.addEventListener('input', () => {
       if (!seek.disabled) media.currentTime = Number(seek.value) / 1000 * media.duration;
     });
-    volume.addEventListener('input', () => {
-      media.volume = Number(volume.value) / 100;
-      media.muted = false;
-    });
+    volume.addEventListener('input', () => setVolume(Number(volume.value) / 100));
 
     return {
       load(url) {
@@ -98,6 +101,15 @@
         updatePlay();
       },
       play, toggle, shiftTime,
+      pause() { media.pause(); },
+      shiftVolume(step) { setVolume((Math.round(media.volume * 100) + step * 10) / 100); },
+      toggleMute() { media.muted = !media.muted; },
+      setRate,
+      shiftRate(step) {
+        const index = Math.max(0, Math.min(speed.options.length - 1, speed.selectedIndex + step));
+        setRate(Number(speed.options[index].value));
+      },
+      reset() { setVolume(1); setRate(1); },
       rewind() {
         media.pause();
         if (media.readyState) media.currentTime = 0;

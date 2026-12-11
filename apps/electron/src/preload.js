@@ -4,7 +4,10 @@ function call(method, ...args) { return ipcRenderer.invoke('mediabuds:' + method
   return result;
 }); }
 contextBridge.exposeInMainWorld('mediaBuds', {
-  ...(process.platform === 'win32' && { windowAction: (action) => call('windowAction', action) }),
+  ...(process.platform === 'win32' && {
+    windowAction: (action) => call('windowAction', action),
+    videoWindowDrag: (phase, x, y) => ipcRenderer.send('mediabuds:videoWindowDrag', phase, x, y)
+  }),
   associationGuideAvailable: () => call('associationGuideAvailable'),
   openAssociationGuide: () => call('openAssociationGuide'),
   resolveBilibiliShortLink: (code) => call('resolveBilibiliShortLink', code),

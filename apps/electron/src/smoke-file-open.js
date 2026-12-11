@@ -1,10 +1,11 @@
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { screen } = require('electron');
 
 async function waitFor(window, condition, message) {
   for (let attempt = 0; attempt < 80; attempt++) {
-    if (await window.webContents.executeJavaScript(condition)) return;
+    if (typeof condition === 'function' ? condition() : await window.webContents.executeJavaScript(condition)) return;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   throw new Error(message);
@@ -82,6 +83,97 @@ async function verifyVideoEdges(window) {
   const bars = [pixel(8), pixel(height - 9)].some(edge =>
     edge.length !== 3 || edge.some((channel, index) => Math.abs(channel - middle[index]) > 12));
   if (middle.length !== 3 || Math.max(...middle) < 60 || bars) throw new Error('极简模式窗口边缘未显示视频画面');
+}
+
+function pressVideoKey(window, code, key = '', shiftKey = false) {
+  return window.webContents.executeJavaScript(`document.body.dispatchEvent(new KeyboardEvent('keydown',
+    { code: ${JSON.stringify(code)}, key: ${JSON.stringify(key)}, shiftKey: ${shiftKey}, bubbles: true, cancelable: true }))`, true);
+}
+
+async function verifyVideoShortcuts(window) {
+  const before = window.getBounds();
+  const x = 180;
+  const y = 220;
+  window.webContents.focus();
+  const send = (type, dx = 0, dy = 0, origin = before) => window.webContents.sendInputEvent({
+    type, x: x + dx, y: y + dy, globalX: origin.x + x + dx, globalY: origin.y + y + dy,
+    button: 'left', clickCount: 1, modifiers: type === 'mouseMove' ? ['leftbuttondown'] : []
+  });
+  send('mouseDown');
+  await new Promise(resolve => setTimeout(resolve, 60));
+  send('mouseMove', 46, 30);
+  await new Promise(resolve => setTimeout(resolve, 60));
+  send('mouseUp', 46, 30);
+  await waitFor(window, () => {
+    const [left, top] = window.getPosition();
+    return left === before.x + 46 && top === before.y + 30;
+  }, '视频画面拖动未移动窗口');
+  const pausedByDrag = await window.webContents.executeJavaScript('document.querySelector("#video").paused');
+  if (pausedByDrag) throw new Error('拖动窗口时误触暂停');
+  const moved = window.getBounds();
+  send('mouseDown', 0, 0, moved);
+  send('mouseUp', 0, 0, moved);
+  await waitFor(window, 'document.querySelector("#video").paused', '单击画面未暂停');
+  await pressVideoKey(window, 'Space', ' ');
+  await waitFor(window, '!document.querySelector("#video").paused', '空格未恢复播放');
+  await pressVideoKey(window, 'Space', ' ');
+  await waitFor(window, 'document.querySelector("#video").paused', '空格未暂停播放');
+  const result = await window.webContents.executeJavaScript(`(() => {
+    const video = document.querySelector('#video');
+    const stage = video.parentElement;
+    const key = (code, key = '', shiftKey = false) => document.body.dispatchEvent(new KeyboardEvent('keydown',
+      { code, key, shiftKey, bubbles: true, cancelable: true }));
+    const wheel = (deltaY, ctrlKey = false) => video.dispatchEvent(new WheelEvent('wheel', {
+      deltaY, ctrlKey, clientX, clientY, bubbles: true, cancelable: true
+    }));
+    const bounds = stage.getBoundingClientRect();
+    const clientX = bounds.left + bounds.width * 0.3;
+    const clientY = bounds.top + bounds.height * 0.6;
+    video.currentTime = 1;
+    key('ArrowLeft');
+    if (video.currentTime !== 0) return '左键快退';
+    key('ArrowRight');
+    if (Math.abs(video.currentTime - Math.min(5, video.duration)) > 0.1) return '右键快进';
+    video.currentTime = 1;
+    key('ArrowDown');
+    if (video.volume !== 0.9) return '下键降低音量';
+    wheel(-120);
+    if (video.volume !== 1) return '滚轮增加音量';
+    wheel(120);
+    if (video.volume !== 0.9) return '滚轮降低音量';
+    key('ArrowUp');
+    if (video.volume !== 1) return '上键增加音量';
+    key('Digit0', '0');
+    key('Period', '>', true);
+    if (video.playbackRate !== 0.75) return '0 或 > 倍速';
+    key('Comma', '<', true);
+    if (video.playbackRate !== 0.5) return '< 倍速';
+    key('Digit1', '1');
+    if (video.playbackRate !== 1) return '1 倍速';
+    key('Digit2', '2');
+    if (video.playbackRate !== 2) return '2 倍速';
+    key('KeyM', 'm');
+    if (!video.muted) return '静音';
+    wheel(-120, true);
+    const zoomed = video.getBoundingClientRect();
+    if (zoomed.width <= bounds.width || Math.abs((clientX - zoomed.left) / zoomed.width - 0.3) > 0.005 ||
+        Math.abs((clientY - zoomed.top) / zoomed.height - 0.6) > 0.005) return '鼠标锚点缩放';
+    wheel(120, true);
+    if (video.style.transform) return '滚轮缩回原尺寸';
+    wheel(-120, true);
+    key('ArrowDown');
+    key('KeyM', 'm');
+    key('KeyE', 'e');
+    return '';
+  })()`);
+  if (result) throw new Error(`视频快捷键无效：${result}`);
+  await waitFor(window, 'window.mediaBuds.getPlaylists().then(lists => lists.find(list => list.id === "favorites").mediaIds.length === 1)', 'E 键收藏失败');
+  window.setSize(1000, 600);
+  const area = screen.getDisplayMatching(window.getBounds()).workArea;
+  await pressVideoKey(window, 'KeyR', 'r');
+  await waitFor(window, `innerWidth === ${Math.min(1240, area.width)} && innerHeight === ${Math.min(800, area.height)} &&
+    (() => { const video = document.querySelector('#video'); return video.volume === 1 && video.playbackRate === 1 &&
+      !video.muted && !video.style.transform && video.paused && Math.abs(video.currentTime - 1) < 0.1; })()`, 'R 键未复位窗口和播放参数');
 }
 
 async function verifySpeedExport(window, kind, filePath) {
@@ -167,6 +259,7 @@ async function runExternalOpenSmoke({ app, window, firstPath }) {
   await recordVideo(window, videoPath);
   await openInExistingInstance(app, videoPath);
   await waitForView(window, videoPath, 'video');
+  await verifyVideoShortcuts(window);
   await waitFor(window, 'document.body.classList.contains("video-controls-hidden")', '视频控件没有自动隐藏');
   const overlay = await window.webContents.executeJavaScript(`(() => {
     const video = document.querySelector('#video');
@@ -185,21 +278,32 @@ async function runExternalOpenSmoke({ app, window, firstPath }) {
   await waitFor(window, 'document.body.classList.contains("video-controls-hidden") && document.querySelector("#video").paused', '暂停时视频控件没有自动隐藏');
   await verifyVideoEdges(window);
   await window.webContents.executeJavaScript('document.querySelector("#video").dispatchEvent(new PointerEvent("pointermove", { bubbles: true }))');
-  const fullscreenButton = 'document.querySelector("#video-view .av-options button:last-child").click()';
-  await window.webContents.executeJavaScript(fullscreenButton, true);
+  await pressVideoKey(window, 'Enter', 'Enter');
   await waitFor(window, 'document.fullscreenElement === document.body', '视频无法进入全屏');
-  await window.webContents.executeJavaScript(fullscreenButton, true);
+  await pressVideoKey(window, 'Escape', 'Escape');
   await waitFor(window, '!document.fullscreenElement', '视频无法退出全屏');
+  await pressVideoKey(window, 'KeyF', 'f');
+  await waitFor(window, 'document.fullscreenElement === document.body', 'F 键无法进入全屏');
+  await pressVideoKey(window, 'KeyF', 'f');
+  await waitFor(window, '!document.fullscreenElement', 'F 键无法退出全屏');
   await window.webContents.executeJavaScript('document.querySelector("#video-mode").click()');
   await waitFor(window, '!document.body.classList.contains("media-focus") && document.querySelector("#video").hasAttribute("src")', '切换主窗口时视频源丢失');
   await window.webContents.executeJavaScript('document.querySelector("#video-mode").click()');
   await waitFor(window, 'document.body.classList.contains("media-focus") && document.querySelector("#video").hasAttribute("src")', '无法在保留视频时进入极简模式');
   await verifySpeedExport(window, 'video', videoPath);
+  const nextPath = path.join(path.dirname(secondPath), 'video-after.webm');
+  fs.copyFileSync(videoPath, nextPath);
+  await openInExistingInstance(app, nextPath);
+  await waitForView(window, nextPath, 'video');
+  await pressVideoKey(window, 'ArrowLeft', 'ArrowLeft', true);
+  await waitForView(window, videoPath, 'video');
+  await pressVideoKey(window, 'ArrowRight', 'ArrowRight', true);
+  await waitForView(window, nextPath, 'video');
   await window.webContents.executeJavaScript('document.querySelector("#back-to-library").click()');
   await waitFor(window, '!document.body.classList.contains("media-focus") && !document.querySelector("#video").hasAttribute("src")', '视频退出后未恢复媒体库');
 
   const count = await window.webContents.executeJavaScript('window.mediaBuds.list().then(items => items.length)');
-  if (count !== 3) throw new Error(`系统文件导入数量错误：${count}`);
+  if (count !== 4) throw new Error(`系统文件导入数量错误：${count}`);
   const defaultList = await window.webContents.executeJavaScript(`(async () => {
     const lists = await window.mediaBuds.getPlaylists();
     return {
@@ -208,7 +312,7 @@ async function runExternalOpenSmoke({ app, window, firstPath }) {
       favoriteInTree: [...document.querySelectorAll('.playlist-chip')].some(chip => chip.textContent.includes('收藏'))
     };
   })()`);
-  if (defaultList.items !== 3 || !defaultList.visible || defaultList.favoriteInTree)
+  if (defaultList.items !== 4 || !defaultList.visible || defaultList.favoriteInTree)
     throw new Error(`系统直接打开文件未进入默认播放列表：${JSON.stringify(defaultList)}`);
 }
 

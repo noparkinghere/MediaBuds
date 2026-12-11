@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, net, protocol } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, net, protocol, screen } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -19,6 +19,8 @@ let mainWindow;
 let associationGuide;
 let bilibili;
 let speedOutput;
+let windowDrag;
+const defaultWindowSize = { width: 1240, height: 800 };
 const pendingOpenPaths = new Set();
 const externalOpenSmoke = process.argv.includes('--smoke-open');
 const uiSmoke = process.argv.includes('--smoke-ui');
@@ -65,12 +67,13 @@ async function waitForLayout(window, layout) {
 function createWindow() {
   const smoke = process.argv.includes('--smoke-test') || uiSmoke || externalOpenSmoke;
   const window = new BrowserWindow({
-    show: !smoke, width: 1240, height: 800, minWidth: 320, minHeight: 300,
+    show: !smoke, ...defaultWindowSize, minWidth: 320, minHeight: 300,
     frame: process.platform !== 'win32',
     backgroundColor: '#101318', title: 'MediaBuds', icon: path.join(__dirname, '..', 'assets', 'app.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: !externalOpenSmoke }
   });
   mainWindow = window;
+  window.on('blur', () => { if (windowDrag?.window === window) windowDrag = null; });
   window.on('close', () => { bilibili.close(); speedOutput.cancel().catch(() => {}); });
   window.on('closed', () => { if (mainWindow === window) mainWindow = null; });
   window.setMenuBarVisibility(false);
@@ -432,12 +435,46 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
   });
   ipcMain.handle('mediabuds:windowAction', (event, action) => {
     const window = BrowserWindow.fromWebContents(event.sender);
-    if (!window || window !== mainWindow) return;
+    if (!window || window !== mainWindow || event.senderFrame !== event.sender.mainFrame) return;
     if (action === 'minimize') window.minimize();
     else if (action === 'maximize') {
       if (window.isMaximized()) window.unmaximize();
       else window.maximize();
     } else if (action === 'close') window.close();
+    else if (action === 'reset-video') {
+      windowDrag = null;
+      if (window.isMaximized()) window.unmaximize();
+      const bounds = window.getBounds();
+      const area = screen.getDisplayMatching(bounds).workArea;
+      const width = Math.min(defaultWindowSize.width, area.width);
+      const height = Math.min(defaultWindowSize.height, area.height);
+      window.setBounds({ width, height,
+        x: Math.max(area.x, Math.min(bounds.x, area.x + area.width - width)),
+        y: Math.max(area.y, Math.min(bounds.y, area.y + area.height - height)) });
+    }
+  });
+  ipcMain.on('mediabuds:videoWindowDrag', (event, phase, x, y) => {
+    const window = mainWindow;
+    if (process.platform !== 'win32' || !window || event.sender !== window.webContents ||
+        event.senderFrame !== event.sender.mainFrame) return;
+    if (phase === 'end' || window.isFullScreen()) { windowDrag = null; return; }
+    if (![x, y].every(value => Number.isFinite(value) && Math.abs(value) < 100000)) return;
+    if (phase === 'start') {
+      windowDrag = { window, x, y, bounds: window.getBounds() };
+      return;
+    }
+    if (phase !== 'move' || windowDrag?.window !== window) return;
+    if (window.isMaximized()) {
+      const { bounds, x: anchorX, y: anchorY } = windowDrag;
+      const normal = window.getNormalBounds();
+      window.unmaximize();
+      windowDrag = { window, x, y, bounds: {
+        x: x - (anchorX - bounds.x) * normal.width / bounds.width,
+        y: y - (anchorY - bounds.y) * normal.height / bounds.height
+      } };
+    }
+    const start = windowDrag;
+    window.setPosition(Math.round(start.bounds.x + x - start.x), Math.round(start.bounds.y + y - start.y));
   });
   handle('takePendingOpen', () => {
     const sources = [...pendingOpenPaths];

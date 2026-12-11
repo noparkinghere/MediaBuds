@@ -1,6 +1,8 @@
 (() => {
   window.createVideoView = (root, actions) => {
     const video = root.querySelector('video');
+    const viewport = root.querySelector('.video-viewport');
+    const pane = root.parentElement;
     const controls = root.querySelector('[data-controls]');
     const transport = window.createMediaTransport(video, controls, actions);
     const fullscreen = document.createElement('button');
@@ -13,6 +15,67 @@
 
     let hideTimer;
     let preview = new AbortController();
+    let zoom = 1;
+    let pan = { x: 0, y: 0 };
+    let drag;
+    let dragFrame;
+    let suppressClick = false;
+    let lastSeek = -Infinity;
+
+    function setZoom(next, event) {
+      if (event) {
+        const bounds = viewport.getBoundingClientRect();
+        const anchor = { x: (event.clientX - bounds.left) / bounds.width - 0.5,
+          y: (event.clientY - bounds.top) / bounds.height - 0.5 };
+        const limit = (next - 1) / 2;
+        const anchored = (axis) => Math.max(-limit, Math.min(limit, anchor[axis] - (anchor[axis] - pan[axis]) * next / zoom));
+        pan = { x: anchored('x'), y: anchored('y') };
+      } else pan = { x: 0, y: 0 };
+      zoom = next;
+      video.style.transform = zoom === 1 ? '' : `translate(${pan.x * 100}%, ${pan.y * 100}%) scale(${zoom})`;
+    }
+    viewport.addEventListener('wheel', (event) => {
+      if (!event.deltaY || !video.hasAttribute('src')) return;
+      event.preventDefault();
+      if (event.ctrlKey) {
+        const next = Math.max(1, Math.min(4, zoom * (event.deltaY < 0 ? 1.2 : 1 / 1.2)));
+        if (Math.abs(next - zoom) > 0.0001) setZoom(next < 1.0001 ? 1 : next, event);
+      } else transport.shiftVolume(event.deltaY < 0 ? 1 : -1);
+    }, { passive: false });
+
+    function endDrag(event) {
+      if (!drag || (event?.pointerId !== undefined && drag.id !== event.pointerId)) return;
+      cancelAnimationFrame(dragFrame);
+      if (drag.moving) {
+        if (event?.type === 'pointerup') actions.windowDrag('move', event.screenX, event.screenY);
+        actions.windowDrag('end');
+      }
+      drag = undefined;
+    }
+    if (actions.windowDrag) {
+      pane.addEventListener('pointerdown', (event) => {
+        suppressClick = false;
+        if (root.hidden || event.pointerType !== 'mouse' || event.button !== 0 ||
+            !document.body.classList.contains('media-focus') || document.fullscreenElement ||
+            event.target.closest('button, input, select')) return;
+        endDrag();
+        drag = { id: event.pointerId, x: event.screenX, y: event.screenY, moving: false };
+        event.target.setPointerCapture(event.pointerId);
+      });
+      pane.addEventListener('pointermove', (event) => {
+        if (!drag || drag.id !== event.pointerId) return;
+        if (!(event.buttons & 1)) { endDrag(event); return; }
+        if (!drag.moving) {
+          if (Math.hypot(event.screenX - drag.x, event.screenY - drag.y) < 5) return;
+          drag.moving = suppressClick = true;
+          actions.windowDrag('start', drag.x, drag.y);
+        }
+        cancelAnimationFrame(dragFrame);
+        dragFrame = requestAnimationFrame(() => actions.windowDrag('move', event.screenX, event.screenY));
+      });
+      for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) pane.addEventListener(name, endDrag);
+      addEventListener('blur', endDrag);
+    }
     function showControls() {
       clearTimeout(hideTimer);
       document.body.classList.remove('video-controls-hidden');
@@ -34,11 +97,51 @@
       fullscreen.title = label;
       fullscreen.setAttribute('aria-label', label);
     });
-    video.addEventListener('click', (event) => {
+    viewport.addEventListener('click', (event) => {
+      if (suppressClick) { suppressClick = false; return; }
       if (event.pointerType === 'touch') showControls();
-      else if (!document.body.classList.contains('video-controls-hidden')) transport.toggle();
+      else transport.pause();
     });
-    video.addEventListener('dblclick', actions.fullscreen);
+    viewport.addEventListener('dblclick', actions.fullscreen);
+
+    function keydown(event) {
+      if (event.ctrlKey || event.altKey || event.metaKey) return false;
+      const { code, key, repeat, shiftKey } = event;
+      if (code === 'ArrowLeft' || code === 'ArrowRight') {
+        const direction = code === 'ArrowLeft' ? -1 : 1;
+        if (shiftKey) {
+          if (!repeat) actions.adjacent(direction, true);
+        } else if (!repeat || performance.now() - lastSeek >= 100) {
+          lastSeek = performance.now();
+          transport.shiftTime(direction * 5);
+        }
+        return true;
+      }
+      if (key === '>' || key === '<') { if (!repeat) transport.shiftRate(key === '>' ? 1 : -1); return true; }
+      if (shiftKey) return false;
+      switch (code) {
+        case 'ArrowUp': transport.shiftVolume(1); return true;
+        case 'ArrowDown': transport.shiftVolume(-1); return true;
+        case 'Space': if (!repeat) transport.toggle(); return true;
+        case 'Enter':
+        case 'NumpadEnter':
+        case 'KeyF': if (!repeat) actions.fullscreen(); return true;
+        case 'KeyM': if (!repeat) transport.toggleMute(); return true;
+        case 'KeyE': if (!repeat) actions.favorite(); return true;
+        case 'KeyR':
+          if (!repeat) {
+            endDrag();
+            transport.reset();
+            setZoom(1);
+            actions.resetVideoWindow();
+          }
+          return true;
+        default:
+          if (key !== '0' && key !== '1' && key !== '2') return false;
+          if (!repeat) transport.setRate(key === '0' ? 0.5 : Number(key));
+          return true;
+      }
+    }
 
     return {
       ...transport,
@@ -50,16 +153,15 @@
         }, { once: true, signal: preview.signal });
       },
       clear() {
+        endDrag();
+        suppressClick = false;
+        setZoom(1);
         preview.abort();
         preview = new AbortController();
         transport.clear();
         showControls();
       },
-      keydown(event) {
-        if (event.code === 'KeyF') actions.fullscreen();
-        else return transport.keydown(event);
-        return true;
-      }
+      keydown
     };
   };
 })();
