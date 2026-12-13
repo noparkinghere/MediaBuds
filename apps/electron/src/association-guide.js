@@ -64,17 +64,22 @@ function createAssociationGuide({ smoke = false } = {}) {
     });
   }
   handle('load', () => ({ formats: mediaExtensions, selected: readPreferences() ?? [] }));
-  handle('settings', async () => {
+  handle('defaults', () => smoke ? ['mp4'] : require('./windows-defaults').windowsDefaults(process.execPath));
+  handle('settings', async (extensions) => {
+    save(extensions);
     if (smoke) return;
     const key = scope === 'all' ? 'registeredAppMachine' : 'registeredAppUser';
     await shell.openExternal(`ms-settings:defaultapps?${key}=MediaBuds`);
   });
-  handle('finish', (extensions) => {
+  function save(extensions) {
     if (!Array.isArray(extensions) || extensions.length > formats.size || extensions.some((extension) => !formats.has(extension)))
       throw new Error('文件格式选择无效');
     const temporary = `${preferencesPath}.tmp`;
     fs.writeFileSync(temporary, JSON.stringify({ extensions: [...new Set(extensions)] }), 'utf8');
     fs.renameSync(temporary, preferencesPath);
+  }
+  handle('finish', (extensions) => {
+    save(extensions);
     guide.close();
   });
 

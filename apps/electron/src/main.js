@@ -309,13 +309,21 @@ function createWindow() {
         document.querySelector('#next').click();
         counts.push(checkboxes().length);
         checkboxes()[0].click();
+        for (let i = 0; i < 40 && !document.querySelector('#status').textContent.startsWith('已生效 1 /'); i++)
+          await new Promise(resolve => setTimeout(resolve, 50));
         return { counts, review: document.querySelector('#selected-formats').textContent };
       })()`);
       const expectedCounts = Object.values(mediaExtensions).map((extensions) => extensions.length).join();
-      if (guideResult.counts.join() !== expectedCounts || !guideResult.review.includes('.mp4') ||
+      if (guideResult.counts.join() !== expectedCounts || guideResult.review.includes('.mp4') ||
           !guideResult.review.includes('.mp3') || !guideResult.review.includes('.jpg')) throw new Error('引导格式或汇总错误');
       const closed = new Promise((resolve) => guide.once('closed', resolve));
       await guide.webContents.executeJavaScript('document.querySelector("#next").click()');
+      await guide.webContents.executeJavaScript(`(async () => {
+        for (let i = 0; i < 40 && document.querySelector('#skip').textContent !== '关闭'; i++)
+          await new Promise(resolve => setTimeout(resolve, 50));
+        if (document.querySelector('#skip').textContent !== '关闭') throw new Error('未保存关联清单');
+        document.querySelector('#finish').click();
+      })()`);
       await closed;
       const preferences = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'association-guide.json'), 'utf8'));
       if (associationGuide.needsWelcome() || preferences.extensions.length !== mediaExtensions.audio.length + 2)

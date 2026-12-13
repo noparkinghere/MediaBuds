@@ -11,6 +11,22 @@
   let selected;
   let initialSelection;
   let busy = false;
+  let defaults;
+  let checking = false;
+  let retry = false;
+
+  async function refresh() {
+    if (!formats || step !== steps.length - 1) return;
+    if (checking) { retry = true; return; }
+    checking = true;
+    defaults = undefined;
+    updateSelection();
+    try { defaults = new Set(await api.defaults()); }
+    catch { defaults = null; }
+    checking = false;
+    updateSelection();
+    if (retry) { retry = false; refresh(); }
+  }
 
   function updateSelection() {
     const extensions = formats[steps[step].kind];
@@ -18,8 +34,13 @@
     $('selected-count').textContent = `本页已选 ${count} / ${extensions.length}`;
     $('select-all').textContent = count === extensions.length ? '取消本页全选' : '全选本页';
     $('review').hidden = step !== steps.length - 1 || selected.size === 0;
-    $('selected-formats').textContent = Object.values(formats).flat().filter((item) => selected.has(item))
-      .map((item) => `.${item}`).join('、');
+    const pending = [...selected].filter(item => !defaults?.has(item));
+    $('selected-formats').textContent = pending.length
+      ? (defaults ? '待确认 ' : '已选 ') + pending.map(item => '.' + item).join('、') : '';
+    $('status').textContent = checking ? '正在检查 Windows 默认应用…' : defaults
+      ? `已生效 ${selected.size - pending.length} / ${selected.size}` : '无法读取默认应用，请在 Windows 中核对。';
+    $('next').textContent = step < steps.length - 1 ? '下一步'
+      : pending.length ? '去 Windows 设置 ↗' : '完成';
   }
 
   function render(focus = false) {
@@ -44,7 +65,6 @@
     });
     $('formats').replaceChildren(...options);
     $('back').disabled = step === 0;
-    $('next').textContent = step === steps.length - 1 ? '开始使用' : '下一步';
     updateSelection();
     if (focus) {
       $('title').focus();
@@ -56,6 +76,7 @@
     if (busy || !formats) return;
     step = index;
     render(true);
+    refresh();
   }
 
   async function run(operation) {
@@ -72,10 +93,19 @@
   $('back').addEventListener('click', () => moveTo(step - 1));
   $('next').addEventListener('click', () => {
     if (step < steps.length - 1) moveTo(step + 1);
+    else if ([...selected].some(item => !defaults?.has(item))) run(async () => {
+      const snapshot = [...selected];
+      await api.openSettings(snapshot);
+      initialSelection = snapshot;
+      $('review').scrollIntoView({ block: 'nearest' });
+      $('skip').textContent = '关闭';
+    });
     else run(() => api.finish([...selected]));
   });
   $('skip').addEventListener('click', () => run(() => api.finish(initialSelection)));
-  $('settings').addEventListener('click', () => run(() => api.openSettings()));
+  $('finish').addEventListener('click', () => run(() => api.finish([...selected])));
+  $('refresh').addEventListener('click', refresh);
+  window.addEventListener('focus', refresh);
   $('select-all').addEventListener('click', () => {
     if (!formats) return;
     const extensions = formats[steps[step].kind];

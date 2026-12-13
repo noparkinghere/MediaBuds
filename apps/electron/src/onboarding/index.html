@@ -23,8 +23,10 @@
     <section id="review" aria-labelledby="review-title" hidden>
       <h2 id="review-title">在 Windows 中确认默认应用</h2>
       <p id="selected-formats"></p>
-      <p>在默认应用页为已选格式选择 MediaBuds。要保留原来的播放器，跳过该格式即可。</p>
-      <button type="button" id="settings">打开 Windows 默认应用设置 ↗</button>
+      <p id="status" aria-live="polite"></p>
+      <p>在 Windows 中逐项选择 MediaBuds，返回后自动检查。取消勾选只会从清单移除该格式。</p>
+      <button type="button" id="refresh">重新检查</button>
+      <button type="button" id="finish">保存清单并关闭</button>
     </section>
     <p id="error" class="error" role="alert" hidden></p>
   </main>
