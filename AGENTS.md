@@ -1,5 +1,7 @@
 # MediaBuds 项目开发规则
 
+- Windows 仅构建 NSIS 安装版。每次发布时，`release/Windows/` 只保留 `MediaBuds-Setup-<版本>-x64.exe` 安装包。禁止生成便携版，`.blockmap`、解包目录和构建日志等中间产物留在项目内的独立构建目录。
+
 - 所有代码、配置、界面、文档、资源和重构改动都必须直接在本项目目录内完成。不得为本项目创建新的 Git worktree，也不得把项目复制到其他目录进行开发。
 - 所有后续修改都在 `dev` 分支完成并提交；不得手动合并分支。`master` 保留为独立分支。
 - 每次提交前将版本号末位加 1（例如 `0.2.1` → `0.2.2`）。同步根目录、npm 工作区及锁文件、Android 和 HarmonyOS 的版本声明，并递增两端的 `versionCode`。安装包输出到项目内的 `release/Windows/`、`release/Android/` 和 `release/HarmonyOS/`。
