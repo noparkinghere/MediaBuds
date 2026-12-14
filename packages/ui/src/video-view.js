@@ -19,14 +19,28 @@
     info.setAttribute('aria-haspopup', 'dialog');
     info.setAttribute('aria-controls', help.id);
     info.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.2"/></svg>';
+    let resumeAfterHelp = false;
+    function closeHelp() {
+      help.close();
+      if (resumeAfterHelp) transport.play();
+      resumeAfterHelp = false;
+    }
     function toggleHelp() {
-      if (help.open) help.close();
-      else { endDrag(); help.showModal(); }
+      if (help.open) return closeHelp();
+      endDrag();
+      resumeAfterHelp = !video.paused && !video.ended;
+      transport.pause();
+      help.showModal();
+      help.scrollTop = 0;
     }
     info.addEventListener('click', toggleHelp);
+    help.addEventListener('cancel', event => {
+      event.preventDefault();
+      closeHelp();
+    });
     help.addEventListener('click', event => {
       event.stopPropagation();
-      help.close();
+      closeHelp();
     });
     controls.querySelector('.av-options').append(info, fullscreen);
 
@@ -171,6 +185,7 @@
         }, { once: true, signal: preview.signal });
       },
       clear() {
+        resumeAfterHelp = false;
         if (help.open) help.close();
         endDrag();
         suppressClick = false;

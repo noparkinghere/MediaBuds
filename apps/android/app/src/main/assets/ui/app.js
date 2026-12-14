@@ -923,7 +923,7 @@
 
   document.addEventListener('keydown', (event) => {
     if ($('online-services').open || $('speed-export').open) return;
-    if ($('video-help').open && !['KeyH', 'Space'].includes(event.code)) return;
+    if ($('video-help').open && event.code !== 'KeyH') return;
     if (event.code === 'Escape') {
       if (!$('theme-menu').hidden) { closeThemeMenu(); $('theme-toggle').focus(); }
       else if (dialogResolve) finishDialog(null);

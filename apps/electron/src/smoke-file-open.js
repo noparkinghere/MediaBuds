@@ -137,6 +137,17 @@ async function verifyVideoShortcuts(window) {
     info.blur();
   })()`);
   await waitFor(window, '!document.querySelector("#video").paused', '空格未恢复播放');
+  await window.webContents.executeJavaScript('document.querySelector("[aria-controls=video-help]").click()');
+  await waitFor(window, `(() => {
+    const help = document.querySelector('#video-help');
+    const bounds = help.getBoundingClientRect();
+    return help.open && document.querySelector('#video').paused &&
+      bounds.width === innerWidth && bounds.height === innerHeight &&
+      getComputedStyle(help, '::backdrop').backdropFilter.includes('blur') &&
+      Number(getComputedStyle(help.querySelector('kbd')).fontWeight) >= 700;
+  })()`, '快捷键说明未暂停或未铺满窗口');
+  await pressVideoKey(window, 'KeyH', 'h');
+  await waitFor(window, '!document.querySelector("#video").paused', '关闭快捷键后未恢复播放');
   await pressVideoKey(window, 'Space', ' ');
   await waitFor(window, 'document.querySelector("#video").paused', '空格未暂停播放');
   const result = await window.webContents.executeJavaScript(`(() => {
