@@ -923,6 +923,7 @@
 
   document.addEventListener('keydown', (event) => {
     if ($('online-services').open || $('speed-export').open) return;
+    if ($('video-help').open && !['KeyH', 'Space'].includes(event.code)) return;
     if (event.code === 'Escape') {
       if (!$('theme-menu').hidden) { closeThemeMenu(); $('theme-toggle').focus(); }
       else if (dialogResolve) finishDialog(null);
@@ -936,6 +937,11 @@
     const target = event.target instanceof Element ? event.target : null;
     if (dialogResolve || target?.closest('input:not([type="range"]), textarea, [contenteditable="true"]')) return;
     const control = target?.closest('button, input[type="range"], select');
+    if (activeView === views.video && event.code === 'Space' && !event.shiftKey &&
+        activeView.keydown(event)) {
+      event.preventDefault();
+      return;
+    }
     if (control && (activeView !== views.video || (control.matches(':focus-visible') &&
         ['Space', 'Enter', 'NumpadEnter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.code)))) return;
     if (activeView?.keydown?.(event)) event.preventDefault();

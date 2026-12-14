@@ -30,7 +30,7 @@
     }
     function updatePlay() {
       const label = media.paused ? '播放' : '暂停';
-      action('play').textContent = media.paused ? '▶' : 'Ⅱ';
+      action('play').classList.toggle('is-playing', !media.paused);
       action('play').title = label;
       action('play').setAttribute('aria-label', label);
     }

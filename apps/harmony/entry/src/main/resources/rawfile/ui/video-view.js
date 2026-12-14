@@ -9,9 +9,26 @@
     fullscreen.type = 'button';
     fullscreen.title = '全屏';
     fullscreen.setAttribute('aria-label', '全屏');
-    fullscreen.textContent = '⛶';
+    fullscreen.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg>';
     fullscreen.addEventListener('click', actions.fullscreen);
-    controls.querySelector('.av-options').append(fullscreen);
+    const help = root.querySelector('#video-help');
+    const info = document.createElement('button');
+    info.type = 'button';
+    info.title = '快捷键说明 (H)';
+    info.setAttribute('aria-label', info.title);
+    info.setAttribute('aria-haspopup', 'dialog');
+    info.setAttribute('aria-controls', help.id);
+    info.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.2"/></svg>';
+    function toggleHelp() {
+      if (help.open) help.close();
+      else { endDrag(); help.showModal(); }
+    }
+    info.addEventListener('click', toggleHelp);
+    help.addEventListener('click', event => {
+      event.stopPropagation();
+      help.close();
+    });
+    controls.querySelector('.av-options').append(info, fullscreen);
 
     let hideTimer;
     let preview = new AbortController();
@@ -57,7 +74,7 @@
         suppressClick = false;
         if (root.hidden || event.pointerType !== 'mouse' || event.button !== 0 ||
             !document.body.classList.contains('media-focus') || document.fullscreenElement ||
-            event.target.closest('button, input, select')) return;
+            event.target.closest('button, input, select, dialog')) return;
         endDrag();
         drag = { id: event.pointerId, x: event.screenX, y: event.screenY, moving: false };
         event.target.setPointerCapture(event.pointerId);
@@ -100,7 +117,7 @@
     viewport.addEventListener('click', (event) => {
       if (suppressClick) { suppressClick = false; return; }
       if (event.pointerType === 'touch') showControls();
-      else transport.pause();
+      else if (event.button === 0) transport.toggle();
     });
     viewport.addEventListener('dblclick', actions.fullscreen);
 
@@ -123,6 +140,7 @@
         case 'ArrowUp': transport.shiftVolume(1); return true;
         case 'ArrowDown': transport.shiftVolume(-1); return true;
         case 'Space': if (!repeat) transport.toggle(); return true;
+        case 'KeyH': if (!repeat) toggleHelp(); return true;
         case 'Enter':
         case 'NumpadEnter':
         case 'KeyF': if (!repeat) actions.fullscreen(); return true;
@@ -153,6 +171,7 @@
         }, { once: true, signal: preview.signal });
       },
       clear() {
+        if (help.open) help.close();
         endDrag();
         suppressClick = false;
         setZoom(1);

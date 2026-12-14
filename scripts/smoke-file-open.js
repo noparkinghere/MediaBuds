@@ -33,7 +33,7 @@ try {
   const packaged = path.basename(executable).toLowerCase() === 'mediabuds.exe';
   const args = packaged ? ['--smoke-open', first] : [path.resolve(__dirname, '../apps/electron'), '--smoke-open', first];
   const result = spawnSync(executable, args, {
-    cwd: path.resolve(__dirname, '..'), encoding: 'utf8', timeout: 30000,
+    cwd: path.resolve(__dirname, '..'), encoding: 'utf8', timeout: 60000,
     env: { ...process.env, MEDIABUDS_SMOKE_OPEN_DATA: path.join(root, 'data'), MEDIABUDS_SMOKE_OPEN_SECOND: second }
   });
   if (result.stdout) process.stdout.write(result.stdout);

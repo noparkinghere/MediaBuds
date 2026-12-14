@@ -114,7 +114,28 @@ async function verifyVideoShortcuts(window) {
   send('mouseDown', 0, 0, moved);
   send('mouseUp', 0, 0, moved);
   await waitFor(window, 'document.querySelector("#video").paused', '单击画面未暂停');
-  await pressVideoKey(window, 'Space', ' ');
+  const clickStage = () => {
+    send('mouseDown', 0, 0, moved);
+    send('mouseUp', 0, 0, moved);
+  };
+  clickStage();
+  await waitFor(window, '!document.querySelector("#video").paused && document.querySelector("#video-view .av-play.is-playing .pause-symbol").getBoundingClientRect().width > 0', '再次单击未播放或暂停图标不可见');
+  clickStage();
+  await waitFor(window, 'document.querySelector("#video").paused && document.querySelector("#video-view .play-symbol").getBoundingClientRect().width > 0', '暂停后播放图标不可见');
+  await pressVideoKey(window, 'KeyH', 'h');
+  await waitFor(window, 'document.querySelector("#video-help").open', 'H 未打开快捷键');
+  await pressVideoKey(window, 'KeyH', 'h');
+  await waitFor(window, '!document.querySelector("#video-help").open', 'H 未关闭快捷键');
+  await window.webContents.executeJavaScript('document.querySelector("[aria-controls=video-help]").click()');
+  await waitFor(window, 'document.querySelector("#video-help").open', '说明按钮未打开快捷键');
+  clickStage();
+  await waitFor(window, '!document.querySelector("#video-help").open && document.querySelector("#video").paused', '关闭说明时误触播放');
+  await window.webContents.executeJavaScript(`(() => {
+    const info = document.querySelector('[aria-controls=video-help]');
+    info.focus();
+    info.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true }));
+    info.blur();
+  })()`);
   await waitFor(window, '!document.querySelector("#video").paused', '空格未恢复播放');
   await pressVideoKey(window, 'Space', ' ');
   await waitFor(window, 'document.querySelector("#video").paused', '空格未暂停播放');
@@ -280,6 +301,10 @@ async function runExternalOpenSmoke({ app, window, firstPath }) {
   await window.webContents.executeJavaScript('document.querySelector("#video").dispatchEvent(new PointerEvent("pointermove", { bubbles: true }))');
   await pressVideoKey(window, 'Enter', 'Enter');
   await waitFor(window, 'document.fullscreenElement === document.body', '视频无法进入全屏');
+  await pressVideoKey(window, 'KeyH', 'h');
+  await waitFor(window, 'document.querySelector("#video-help").open', '全屏时 H 未打开快捷键');
+  await pressVideoKey(window, 'KeyH', 'h');
+  await waitFor(window, '!document.querySelector("#video-help").open && document.fullscreenElement === document.body', '关闭说明时退出了全屏');
   await pressVideoKey(window, 'Escape', 'Escape');
   await waitFor(window, '!document.fullscreenElement', '视频无法退出全屏');
   await pressVideoKey(window, 'KeyF', 'f');

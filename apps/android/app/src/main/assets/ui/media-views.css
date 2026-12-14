@@ -70,6 +70,27 @@ dialog.app-dialog::backdrop { background: #06101085; }
 .av-controls button:disabled, .image-controls button:disabled { opacity: .35; cursor: default; }
 .av-controls .av-play { width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--accent-text); font-size: 17px; }
 .av-controls .av-play:hover { background: var(--accent-hover); }
+.av-transport button, .av-options button:has(svg) { display: grid; place-items: center; padding: 4px; }
+.av-transport svg, .av-options svg { display: block; width: 20px; height: 20px; pointer-events: none; }
+.av-transport svg { fill: currentColor; }
+.av-play svg { width: 26px; height: 26px; }
+.av-play.is-playing .play-symbol, .av-play:not(.is-playing) .pause-symbol { display: none; }
+.av-options svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.video-view .av-controls svg { filter: drop-shadow(0 1px 3px #000b); }
+#video-help {
+  width: min(760px, 94vw); max-height: 90dvh; padding: clamp(14px, 3vw, 28px);
+  background: #10191ff2; color: #f5fafb; border: 1px solid #ffffff30; border-radius: 18px;
+  box-shadow: 0 16px 60px #0007; cursor: pointer; user-select: none; -webkit-app-region: no-drag;
+}
+#video-help::backdrop { background: #050a104d; backdrop-filter: blur(5px); }
+#video-help h2 { margin: 0 0 14px; font-size: 19px; }
+#video-help p { text-align: center; margin: 18px 0 0; font-size: 13px; color: #b4c6ce; }
+.shortcut-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); column-gap: 24px; }
+.shortcut-list div { display: flex; align-items: center; gap: 12px; padding: 8px 0; font-size: 13px; border-bottom: 1px solid #ffffff14; }
+.shortcut-list kbd {
+  flex: 0 0 110px; text-align: center; font: inherit; font-weight: 600; line-height: 26px;
+  color: #99eddd; background: #85decb14; border: 1px solid #85decb35; border-radius: 6px;
+}
 
 .video-view { display: flex; flex-direction: column; background: #090c0e; color: #fff; }
 .video-viewport { position: relative; flex: 1; min-height: 0; overflow: hidden; }

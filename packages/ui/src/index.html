@@ -61,6 +61,26 @@
       </div>
       <section id="video-view" class="media-view video-view" hidden aria-label="视频播放器">
         <div class="video-viewport"><video id="video" playsinline preload="metadata" draggable="false"></video></div>
+        <dialog id="video-help" aria-labelledby="video-help-title">
+          <h2 id="video-help-title">视频快捷键</h2>
+          <div class="shortcut-list">
+            <div><kbd>空格 / 左键单击</kbd>播放或暂停</div>
+            <div><kbd>← / →</kbd>快退 / 快进 5 秒，可长按</div>
+            <div><kbd>Shift + ← / →</kbd>上一集 / 下一集</div>
+            <div><kbd>↑ / ↓ 或滚轮</kbd>音量增减 10%</div>
+            <div><kbd>M</kbd>静音或恢复声音</div>
+            <div><kbd>E</kbd>加入收藏</div>
+            <div><kbd>&lt; / &gt;</kbd>降低 / 提高倍速</div>
+            <div><kbd>0 / 1 / 2</kbd>0.5× / 1× / 2×</div>
+            <div><kbd>F / Enter / 双击</kbd>切换全屏</div>
+            <div><kbd>Esc</kbd>退出全屏</div>
+            <div><kbd>Ctrl + 滚轮</kbd>围绕指针缩放</div>
+            <div><kbd>按住左键拖动</kbd>移动极简窗口</div>
+            <div><kbd>R</kbd>重置音量、倍速、缩放和窗口</div>
+            <div><kbd>H</kbd>显示或关闭快捷键</div>
+          </div>
+          <p>按 H 或点击任意位置关闭</p>
+        </dialog>
         <div class="av-controls" data-controls></div>
       </section>
       <section id="online-view" class="media-view online-view" hidden aria-label="在线流媒体播放器">
@@ -100,7 +120,20 @@
   <template id="av-controls-template">
     <div class="av-timeline"><span data-time="current">0:00</span><input data-input="seek" type="range" min="0" max="1000" value="0" aria-label="播放进度" disabled><span data-time="duration">0:00</span></div>
     <div class="av-row">
-      <div class="av-transport"><button type="button" data-action="previous" title="上一项" aria-label="上一项">⏮</button><button type="button" data-action="play" class="av-play" title="播放" aria-label="播放">▶</button><button type="button" data-action="next" title="下一项" aria-label="下一项">⏭</button></div>
+      <div class="av-transport">
+        <button type="button" data-action="previous" title="上一项" aria-label="上一项">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h3v14H5zM19 5v14L9 12z"/></svg>
+        </button>
+        <button type="button" data-action="play" class="av-play" title="播放" aria-label="播放">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path class="play-symbol" d="M6 4.7a1.4 1.4 0 0 1 2.1-1.2l12 7.3a1.4 1.4 0 0 1 0 2.4l-12 7.3A1.4 1.4 0 0 1 6 19.3z"/>
+            <g class="pause-symbol"><rect x="5" y="4" width="5" height="16" rx="1.2"/><rect x="14" y="4" width="5" height="16" rx="1.2"/></g>
+          </svg>
+        </button>
+        <button type="button" data-action="next" title="下一项" aria-label="下一项">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h3v14h-3zM5 5v14l10-7z"/></svg>
+        </button>
+      </div>
       <div class="av-options"><button type="button" data-action="mute" title="静音" aria-label="静音" aria-pressed="false">音量</button><input data-input="volume" type="range" min="0" max="100" value="100" aria-label="音量"><select data-input="speed" aria-label="播放速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option><option value="3">3×</option></select><button type="button" data-action="export-speed" hidden>保存倍速文件</button></div>
     </div>
   </template>
