@@ -28,6 +28,7 @@ try {
   const first = path.join(root, 'first.wav');
   const second = path.join(root, 'second.png');
   wav(first);
+  fs.writeFileSync(path.join(root, 'first.lrc'), '[00:00.00]First line\n[00:02.90]Last line');
   fs.copyFileSync(path.resolve(__dirname, '../assets/app_icon.png'), second);
   const executable = process.argv[2] || path.resolve(__dirname, '../node_modules/electron/dist/electron.exe');
   const packaged = path.basename(executable).toLowerCase() === 'mediabuds.exe';

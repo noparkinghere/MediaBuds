@@ -34,8 +34,10 @@
       if (!photo.naturalWidth || !photo.naturalHeight || root.hidden) return;
       const zoom = scale ?? fittedScale();
       const { width, height } = imageSize();
-      const limitX = Math.max(0, (width * zoom - viewport.clientWidth) / 2);
-      const limitY = Math.max(0, (height * zoom - viewport.clientHeight) / 2);
+      // Leave a grab area visible even when the fitted photo is dragged to an edge.
+      const limit = (size, frame) => Math.max(0, (size * zoom + frame) / 2 - Math.min(64, size * zoom, frame));
+      const limitX = limit(width, viewport.clientWidth);
+      const limitY = limit(height, viewport.clientHeight);
       pan.x = Math.max(-limitX, Math.min(limitX, pan.x));
       pan.y = Math.max(-limitY, Math.min(limitY, pan.y));
       photo.style.width = `${photo.naturalWidth}px`;
@@ -120,7 +122,7 @@
       if (pointers.size === 2 && gesture.distance) {
         const [a, b] = pointers.values();
         setScale(gesture.scale * distance(a, b) / gesture.distance, { clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 });
-      } else if (gesture.start && scale !== null) {
+      } else if (gesture.start && (scale !== null || event.pointerType === 'mouse')) {
         pan = { x: gesture.pan.x + event.clientX - gesture.start.x, y: gesture.pan.y + event.clientY - gesture.start.y };
         draw();
       }
@@ -140,10 +142,26 @@
     }
     for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) viewport.addEventListener(event, releasePointer);
 
+    let hideTimer;
+    function showControls() {
+      clearTimeout(hideTimer);
+      document.body.classList.remove('photo-idle');
+      if (!root.hidden && document.body.classList.contains('media-focus')) {
+        hideTimer = setTimeout(() => {
+          if (!root.hidden && !document.activeElement?.matches('button:focus-visible,select:focus-visible'))
+            document.body.classList.add('photo-idle');
+        }, 2300);
+      }
+    }
+    for (const name of ['pointermove', 'pointerdown', 'focusin'])
+      document.addEventListener(name, () => { if (!root.hidden) showControls(); });
     return {
-      load(url) { photo.src = url; },
+      showControls,
+      load(url) { photo.src = url; showControls(); },
       setTitle(name) { photo.alt = name; },
       clear() {
+        clearTimeout(hideTimer);
+        document.body.classList.remove('photo-idle');
         stop();
         photo.removeAttribute('src');
         photo.removeAttribute('style');

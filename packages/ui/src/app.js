@@ -46,6 +46,8 @@
   const pane = document.querySelector('.player-pane');
   const speedExporter = window.createSpeedExporter(api, notify);
   const actions = { adjacent, fullscreen: toggleFullscreen, notify, speedExporter,
+    lyrics: api.lyrics, playTrack: id => select(id, { autoplay: true }),
+    resizeAudio: expanded => api.compactWindow?.(expanded ? 'expanded' : 'audio'),
     currentItem: () => selected, favorite: () => toggleFavorite({ addOnly: true }),
     windowDrag: api.videoWindowDrag, resetVideoWindow };
   const views = {
@@ -79,6 +81,10 @@
   }
   function setFocused(value) {
     focused = value;
+    const kind = value ? selected?.kind : null;
+    if (kind !== 'audio') views.audio.collapse();
+    api.compactWindow?.(kind === 'image' ? 'image' : kind === 'audio' ?
+      (views.audio.expanded() ? 'expanded' : 'audio') : null).catch(error => notify(error.message));
     document.body.classList.toggle('media-focus', value);
     if (value) {
       document.body.classList.remove('library-open');
@@ -92,6 +98,7 @@
     $('video-mode').textContent = value ? '主窗口' : '极简模式';
     $('video-mode').setAttribute('aria-pressed', String(value));
     if (activeView === views.video) views.video.showControls();
+    if (activeView === views.image) views.image.showControls();
   }
   function closeCurrent() {
     selectionSerial++;
@@ -119,7 +126,7 @@
       $(id).classList.toggle('hidden', !selected);
     $('track-title').classList.toggle('hidden', !kind);
     $('open-online').textContent = kind === 'online' ? '更换链接' : '在线流媒体';
-    $('video-mode').classList.toggle('hidden', kind !== 'video');
+    $('video-mode').classList.toggle('hidden', !selected);
   }
   async function openOnline(service) {
     try {
@@ -151,10 +158,10 @@
     views.online.size();
   }
   async function toggleVideoMode() {
-    if (activeView !== views.video) return;
+    if (!selected) return;
     const enter = !focused;
     if (!enter && document.fullscreenElement) await document.exitFullscreen();
-    if (activeView === views.video) setFocused(enter);
+    if (selected) setFocused(enter);
   }
   function queueItems() {
     const items = queueListId === 'all' ? visibleRecords() : treeSorted(listItems(listFor(queueListId)));
@@ -170,6 +177,7 @@
     $('track-title').title = name;
     activeView.setTitle?.(name);
     activeView.updateQueue(index, queue.length, queue[index + 1] && mediaTitle(queue[index + 1]));
+    if (activeView === views.audio) views.audio.setTracks(queue, mediaTitle);
   }
   async function select(id, { autoplay = false, focus = false, rewind = false } = {}) {
     const item = records.find((entry) => entry.id === id);
@@ -531,8 +539,8 @@
         queueListId = 'default';
         setMediaExpanded(false);
         await savePlaylists();
-        const playVideo = added[0].kind === 'video';
-        await select(added[0].id, { autoplay: playVideo, focus: playVideo });
+        const open = added.length === 1 || added[0].kind === 'video';
+        await select(added[0].id, { autoplay: open && added[0].kind !== 'image', focus: open });
         notify(`已导入 ${added.length} 个文件`);
       }
     } catch (error) { notify(error.message || String(error)); }

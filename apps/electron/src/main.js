@@ -441,6 +441,51 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
   ipcMain.handle('mediabuds:openAssociationGuide', (event) => {
     if (event.sender === mainWindow?.webContents) associationGuide.open(mainWindow);
   });
+  let savedWindow;
+  let compactMode;
+  const compactSizes = { image: [860, 580], audio: [520, 158], expanded: [520, 510] };
+  handle('compactWindow', mode => {
+    const win = mainWindow;
+    if (process.platform !== 'win32' || !win || mode === compactMode ||
+        (mode !== null && !Object.hasOwn(compactSizes, mode))) return;
+    const wasImage = compactMode === 'image';
+    compactMode = mode;
+    if (wasImage || mode === 'image') {
+      win.setBackgroundMaterial(mode === 'image' ? 'acrylic' : 'none');
+      win.setBackgroundColor(mode === 'image' ? '#00000000' : '#101318');
+    }
+    if (!mode) {
+      if (!savedWindow) return;
+      if (win.isMaximized()) win.unmaximize();
+      win.setMinimumSize(320, 300);
+      win.setBounds(savedWindow.bounds);
+      if (savedWindow.maximized) win.maximize();
+      savedWindow = null;
+      return;
+    }
+    const bounds = win.getBounds();
+    const area = screen.getDisplayMatching(bounds).workArea;
+    const center = !savedWindow;
+    savedWindow ??= { bounds: win.getNormalBounds(), maximized: win.isMaximized() };
+    if (win.isMaximized()) win.unmaximize();
+    win.setMinimumSize(360, mode === 'audio' ? 152 : 300);
+    const [w, h] = compactSizes[mode];
+    const width = Math.min(w, area.width);
+    const height = Math.min(h, area.height);
+    const position = (axis, size, length) => Math.round(Math.max(area[axis], Math.min(area[axis] + area[size] - length,
+      bounds[axis] + (center ? (bounds[size] - length) / 2 : 0))));
+    win.setBounds({ width, height, x: position('x', 'width', width), y: position('y', 'height', height) });
+  });
+  handle('lyrics', async id => {
+    const source = store.pathFor(id);
+    if (!source || !mediaExtensions.audio.includes(path.extname(source).slice(1).toLowerCase())) return '';
+    const file = source.slice(0, -path.extname(source).length) + '.lrc';
+    try {
+      const stat = await fs.promises.lstat(file);
+      if (stat.isFile() && stat.size <= 1024 * 1024) return await fs.promises.readFile(file, 'utf8');
+    } catch (error) { if (error.code !== 'ENOENT') console.warn('Lyrics unavailable', error.code); }
+    return '';
+  });
   ipcMain.handle('mediabuds:windowAction', (event, action) => {
     const window = BrowserWindow.fromWebContents(event.sender);
     if (!window || window !== mainWindow || event.senderFrame !== event.sender.mainFrame) return;

@@ -119,7 +119,7 @@ async function verifyVideoShortcuts(window) {
     send('mouseUp', 0, 0, moved);
   };
   clickStage();
-  await waitFor(window, '!document.querySelector("#video").paused && document.querySelector("#video-view .av-play.is-playing .pause-symbol").getBoundingClientRect().width > 0', '再次单击未播放或暂停图标不可见');
+  await waitFor(window, '!document.querySelector("#video").paused && document.querySelector("#video-view .av-play.is-playing .pause-symbol")?.getBoundingClientRect().width > 0', '再次单击未播放或暂停图标不可见');
   clickStage();
   await waitFor(window, 'document.querySelector("#video").paused && document.querySelector("#video-view .play-symbol").getBoundingClientRect().width > 0', '暂停后播放图标不可见');
   await pressVideoKey(window, 'KeyH', 'h');
@@ -268,10 +268,31 @@ async function runExternalOpenSmoke({ app, window, firstPath }) {
   if (!secondPath) throw new Error('缺少第二次打开测试文件');
   console.log('检查首次打开文件');
   await waitForView(window, firstPath, 'audio');
+  const run = script => window.webContents.executeJavaScript(script);
+  const capture = async name => {
+    if (!process.env.MEDIABUDS_CAPTURE_DIR) return;
+    await new Promise(resolve => setTimeout(resolve, 200));
+    fs.writeFileSync(path.join(process.env.MEDIABUDS_CAPTURE_DIR, name + '.png'), (await window.webContents.capturePage()).toPNG());
+  };
+  await waitFor(window, 'innerHeight < 200 && document.querySelector("#music-panel").hidden', '音乐未进入迷你模式');
+  await capture('mini');
+  await run('document.querySelector("#music-expand").click()');
+  await waitFor(window, 'innerHeight > 400 && document.querySelector("#music-tracks [aria-current]") && document.querySelector("#music-lyrics [aria-current]")', '歌单或同步歌词未展开');
+  await capture('expanded');
+  await run('document.querySelector("#video-mode").click()');
+  await waitFor(window, 'innerWidth > 600 && !document.querySelector("#audio").paused && document.querySelector("#music-panel").hidden', '切换主窗口时音频中断');
   await verifySpeedExport(window, 'audio', firstPath);
   console.log('检查已有实例再次打开文件');
   await openInExistingInstance(app, secondPath);
   await waitForView(window, secondPath, 'image');
+  await waitFor(window, 'innerWidth <= 860 && innerHeight <= 580 && getComputedStyle(document.querySelector("#photo-viewport")).cursor === "grab"', '图片未进入可拖动的小窗口');
+  await capture('photo');
+  const initialX = await run('document.querySelector("#photo").getBoundingClientRect().x');
+  for (const [type, x] of [['mouseDown', 400], ['mouseMove', 430], ['mouseUp', 430]])
+    window.webContents.sendInputEvent({ type, x, y: 230, button: 'left', clickCount: 1, modifiers: type === 'mouseMove' ? ['leftbuttondown'] : [] });
+  await waitFor(window, `document.querySelector("#photo").getBoundingClientRect().x > ${initialX + 10}`, '适应窗口时图片无法拖动');
+  await run('document.querySelector("#video-mode").click()');
+  await waitFor(window, 'innerWidth > 860 && !document.body.classList.contains("media-focus") && document.querySelector("#photo").naturalWidth', '图片返回主窗口失败');
   const photoControls = await window.webContents.executeJavaScript(`(() => {
     document.querySelector('#photo-actual').click();
     const actual = document.querySelector('#photo-scale').textContent;

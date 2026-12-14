@@ -5,6 +5,7 @@ function call(method, ...args) { return ipcRenderer.invoke('mediabuds:' + method
 }); }
 contextBridge.exposeInMainWorld('mediaBuds', {
   ...(process.platform === 'win32' && {
+    compactWindow: mode => call('compactWindow', mode),
     windowAction: (action) => call('windowAction', action),
     videoWindowDrag: (phase, x, y) => ipcRenderer.send('mediabuds:videoWindowDrag', phase, x, y)
   }),
@@ -33,6 +34,7 @@ contextBridge.exposeInMainWorld('mediaBuds', {
   savePlaylists: (lists) => call('savePlaylists', lists),
   remove: (id) => call('remove', id),
   mediaUrl: (id) => call('mediaUrl', id),
+  lyrics: id => call('lyrics', id),
   exportPlaylistFile: (value) => call('exportPlaylistFile', value),
   importPlaylistFile: () => call('importPlaylistFile')
 });
