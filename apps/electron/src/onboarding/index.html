@@ -16,17 +16,16 @@
     </nav>
     <section aria-labelledby="title">
       <h1 id="title" tabindex="-1"></h1>
-      <p>勾选希望用 MediaBuds 默认打开的格式，然后在 Windows 设置中确认。</p>
+      <p>勾选表示由 MediaBuds 默认打开。只处理本次改动，其他格式保持原样。</p>
       <div class="format-heading"><span id="selected-count" aria-live="polite"></span><button type="button" id="select-all">全选本页</button></div>
       <div id="formats" class="formats" role="group" aria-labelledby="title"></div>
     </section>
     <section id="review" aria-labelledby="review-title" hidden>
-      <h2 id="review-title">在 Windows 中确认默认应用</h2>
+      <h2 id="review-title">本次更改</h2>
       <p id="selected-formats"></p>
       <p id="status" aria-live="polite"></p>
-      <p>在 Windows 中逐项选择 MediaBuds，返回后自动检查。取消勾选只会从清单移除该格式。</p>
+      <p>点击「应用更改」后，程序会在 Windows 设置中自动选择 MediaBuds。取消勾选的格式需要你指定替代应用。</p>
       <button type="button" id="refresh">重新检查</button>
-      <button type="button" id="finish">保存清单并关闭</button>
     </section>
     <p id="error" class="error" role="alert" hidden></p>
   </main>

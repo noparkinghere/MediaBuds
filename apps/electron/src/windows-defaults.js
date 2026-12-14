@@ -2,6 +2,27 @@ const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const path = require('node:path');
 const { mediaExtensions } = require('@mediabuds/core');
+const fs = require('node:fs');
+
+function runShell(script, variables, timeout, signal) {
+  return promisify(execFile)(
+    path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+    ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
+    { windowsHide: true, timeout, signal, env: { ...process.env, ...variables } }
+  );
+}
+
+function changes(initial, selected, current) {
+  const add = selected.filter(ext => !initial.includes(ext) && !current.includes(ext));
+  const remove = initial.filter(ext => !selected.includes(ext) && current.includes(ext));
+  return { add, remove };
+}
+
+async function chooseDefaults(add, signal) {
+  if (!add.length) return;
+  const script = fs.readFileSync(path.join(__dirname, 'choose-default.ps1'), 'utf8');
+  await runShell(script, { MEDIABUDS_CHANGES: add.join(',') }, 10000 + add.length * 5000, signal);
+}
 
 // The shell can return an OpenWith candidate even when it still prompts for an app.
 function confirmedDefaults(output) {
@@ -28,13 +49,9 @@ async function windowsDefaults(executable) {
         "$ext|$choice"
       }
     }`;
-  const { stdout } = await promisify(execFile)(
-    path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
-    ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
-    { windowsHide: true, timeout: 15000, env: { ...process.env, MEDIABUDS_TARGET: executable,
-      MEDIABUDS_FORMATS: Object.values(mediaExtensions).flat().join(',') } }
-  );
+  const { stdout } = await runShell(script, { MEDIABUDS_TARGET: executable,
+    MEDIABUDS_FORMATS: Object.values(mediaExtensions).flat().join(',') }, 15000);
   return confirmedDefaults(stdout);
 }
 
-module.exports = { windowsDefaults, confirmedDefaults };
+module.exports = { windowsDefaults, confirmedDefaults, changes, chooseDefaults };

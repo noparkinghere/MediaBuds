@@ -1,6 +1,6 @@
 {
   "name": "@mediabuds/electron",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "private": true,
   "productName": "MediaBuds",
   "main": "src/main.js",
@@ -9,7 +9,7 @@
     "smoke": "electron . --smoke-test && electron . --smoke-ui",
     "dist:win": "electron-builder --win nsis --x64 --publish never && node build/publish-installer.js"
   },
-  "dependencies": {"@mediabuds/core":"0.2.7"},
+  "dependencies": {"@mediabuds/core":"0.2.8"},
   "devDependencies": {"electron":"44.5.1","electron-builder":"^26.15.3"},
   "build": {
     "appId":"com.mediabuds.desktop",

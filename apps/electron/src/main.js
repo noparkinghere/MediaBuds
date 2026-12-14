@@ -297,8 +297,8 @@ function createWindow() {
         const counts = [];
         const checkboxes = () => [...document.querySelectorAll('#formats input')];
         counts.push(checkboxes().length);
-        if (checkboxes().some(input => input.checked)) throw new Error('首次引导应默认不勾选');
-        checkboxes()[0].click();
+        if (!checkboxes()[0].checked || checkboxes().slice(1).some(input => input.checked))
+          throw new Error('应按系统实际关联初始化');
         document.querySelector('#next').click();
         counts.push(checkboxes().length);
         document.querySelector('#select-all').click();
@@ -309,7 +309,7 @@ function createWindow() {
         document.querySelector('#next').click();
         counts.push(checkboxes().length);
         checkboxes()[0].click();
-        for (let i = 0; i < 40 && !document.querySelector('#status').textContent.startsWith('已生效 1 /'); i++)
+        for (let i = 0; i < 40 && document.querySelector('#next').disabled; i++)
           await new Promise(resolve => setTimeout(resolve, 50));
         return { counts, review: document.querySelector('#selected-formats').textContent };
       })()`);
@@ -321,8 +321,8 @@ function createWindow() {
       await guide.webContents.executeJavaScript(`(async () => {
         for (let i = 0; i < 40 && document.querySelector('#skip').textContent !== '关闭'; i++)
           await new Promise(resolve => setTimeout(resolve, 50));
-        if (document.querySelector('#skip').textContent !== '关闭') throw new Error('未保存关联清单');
-        document.querySelector('#finish').click();
+        if (document.querySelector('#next').textContent !== '完成') throw new Error('关联仍待处理');
+        document.querySelector('#next').click();
       })()`);
       await closed;
       const preferences = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'association-guide.json'), 'utf8'));

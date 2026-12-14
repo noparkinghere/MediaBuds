@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { mediaExtensions } = require('@mediabuds/core');
+const { windowsDefaults, changes, chooseDefaults } = require('./windows-defaults');
 
 const formats = new Set(Object.values(mediaExtensions).flat());
 
@@ -19,6 +20,9 @@ function createAssociationGuide({ smoke = false } = {}) {
   const scope = smoke ? 'CurrentUser' : process.platform === 'win32' && app.isPackaged ? installScope() : null;
   const preferencesPath = path.join(app.getPath('userData'), 'association-guide.json');
   let guide;
+  let initial;
+  let simulated = ['mp4'];
+  const readDefaults = () => smoke ? simulated : windowsDefaults(process.execPath);
 
   function readPreferences() {
     try {
@@ -63,17 +67,51 @@ function createAssociationGuide({ smoke = false } = {}) {
       return operation(...args);
     });
   }
-  handle('load', () => ({ formats: mediaExtensions, selected: readPreferences() ?? [] }));
-  handle('defaults', () => smoke ? ['mp4'] : require('./windows-defaults').windowsDefaults(process.execPath));
-  handle('settings', async (extensions) => {
-    save(extensions);
-    if (smoke) return;
-    const key = scope === 'all' ? 'registeredAppMachine' : 'registeredAppUser';
-    await shell.openExternal(`ms-settings:defaultapps?${key}=MediaBuds`);
+  handle('load', async () => {
+    initial = await readDefaults();
+    return { formats: mediaExtensions, selected: initial };
   });
-  function save(extensions) {
+  handle('defaults', readDefaults);
+  handle('settings', async (extensions) => {
+    const owner = guide;
+    validate(extensions);
+    const current = await readDefaults();
+    const { add, remove } = changes(initial, extensions, current);
+    if (owner.isDestroyed()) return current;
+    if (!add.length && !remove.length) {
+      initial = current;
+      return current;
+    }
+    if (smoke) {
+      simulated = [...current, ...add];
+      initial = simulated;
+      return simulated;
+    }
+    const key = scope === 'all' ? 'registeredAppMachine' : 'registeredAppUser';
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    owner.once('closed', cancel);
+    try {
+      await shell.openExternal(`ms-settings:defaultapps?${key}=MediaBuds`);
+      await chooseDefaults(add, controller.signal);
+    } catch (error) {
+      console.warn('Default app selection interrupted', error.code);
+    } finally {
+      owner.removeListener('closed', cancel);
+    }
+    const result = await readDefaults();
+    if (!owner.isDestroyed()) {
+      initial = result;
+      if (!remove.length) owner.focus();
+    }
+    return result;
+  });
+  function validate(extensions) {
     if (!Array.isArray(extensions) || extensions.length > formats.size || extensions.some((extension) => !formats.has(extension)))
       throw new Error('文件格式选择无效');
+  }
+  function save(extensions) {
+    validate(extensions);
     const temporary = `${preferencesPath}.tmp`;
     fs.writeFileSync(temporary, JSON.stringify({ extensions: [...new Set(extensions)] }), 'utf8');
     fs.renameSync(temporary, preferencesPath);

@@ -4,6 +4,15 @@ const path = require('node:path');
 const test = require('node:test');
 const { mediaExtensions } = require('@mediabuds/core');
 
+test('only explicit changes still pending in Windows are applied', () => {
+  const { changes } = require('../src/windows-defaults');
+  const empty = { add: [], remove: [] };
+  assert.deepEqual(changes(['jpg'], ['jpg'], ['mp4']), empty);
+  assert.deepEqual(changes([], [], ['flv']), empty);
+  assert.deepEqual(changes(['mp4'], ['mp4', 'flv'], ['mp4', 'flv']), empty);
+  assert.deepEqual(changes(['jpg'], ['flv'], ['jpg', 'mp4']), { add: ['flv'], remove: ['jpg'] });
+});
+
 test('OpenWith candidates without a matching user choice remain pending', () => {
   const { confirmedDefaults } = require('../src/windows-defaults');
   const output = 'avif|\r\nmp4|MediaBuds.mp4\r\nmov|Other.Player\r\nogg|Applications\\MediaBuds.exe\r\n';

@@ -16,10 +16,10 @@
   let retry = false;
 
   async function refresh() {
-    if (!formats || step !== steps.length - 1) return;
+    if (busy || !formats || step !== steps.length - 1) return;
     if (checking) { retry = true; return; }
     checking = true;
-    defaults = undefined;
+    $('error').hidden = true;
     updateSelection();
     try { defaults = new Set(await api.defaults()); }
     catch { defaults = null; }
@@ -33,14 +33,20 @@
     const count = extensions.filter((extension) => selected.has(extension)).length;
     $('selected-count').textContent = `本页已选 ${count} / ${extensions.length}`;
     $('select-all').textContent = count === extensions.length ? '取消本页全选' : '全选本页';
-    $('review').hidden = step !== steps.length - 1 || selected.size === 0;
-    const pending = [...selected].filter(item => !defaults?.has(item));
-    $('selected-formats').textContent = pending.length
-      ? (defaults ? '待确认 ' : '已选 ') + pending.map(item => '.' + item).join('、') : '';
-    $('status').textContent = checking ? '正在检查 Windows 默认应用…' : defaults
-      ? `已生效 ${selected.size - pending.length} / ${selected.size}` : '无法读取默认应用，请在 Windows 中核对。';
+    const pending = pendingChanges();
+    $('review').hidden = step !== steps.length - 1;
+    $('selected-formats').textContent = pending.map(item => `.${item} → ${selected.has(item) ? 'MediaBuds' : '选择其他应用'}`).join('、');
+    $('status').textContent = busy ? '正在应用，请保持 Windows 设置窗口在前台…'
+      : checking ? '正在检查 Windows 默认应用…' : !defaults ? '无法读取默认应用，请重试。'
+      : pending.length ? `待处理 ${pending.length} 项` : '没有待处理的更改';
     $('next').textContent = step < steps.length - 1 ? '下一步'
-      : pending.length ? '去 Windows 设置 ↗' : '完成';
+      : pending.length ? '应用更改' : '完成';
+    $('next').disabled = busy || checking;
+  }
+
+  function pendingChanges() {
+    return Object.values(formats).flat().filter(item =>
+      selected.has(item) !== initialSelection.includes(item) && selected.has(item) !== defaults?.has(item));
   }
 
   function render(focus = false) {
@@ -56,6 +62,7 @@
       input.type = 'checkbox';
       input.checked = selected.has(extension);
       input.addEventListener('change', () => {
+        $('error').hidden = true;
         if (input.checked) selected.add(extension);
         else selected.delete(extension);
         updateSelection();
@@ -83,31 +90,47 @@
     if (busy || !formats) return;
     busy = true;
     $('error').hidden = true;
+    document.querySelectorAll('button,input').forEach(el => { el.disabled = true; });
+    updateSelection();
     try { await operation(); }
     catch (_) {
+      $('error').classList.add('error');
       $('error').textContent = '操作未完成，请重试。';
       $('error').hidden = false;
-    } finally { busy = false; }
+    } finally {
+      busy = false;
+      document.querySelectorAll('button,input').forEach(el => { el.disabled = false; });
+      render();
+    }
   }
 
   $('back').addEventListener('click', () => moveTo(step - 1));
   $('next').addEventListener('click', () => {
     if (step < steps.length - 1) moveTo(step + 1);
-    else if ([...selected].some(item => !defaults?.has(item))) run(async () => {
-      const snapshot = [...selected];
-      await api.openSettings(snapshot);
-      initialSelection = snapshot;
+    else if (pendingChanges().length) run(async () => {
+      defaults = new Set(await api.openSettings([...selected]));
+      const pending = pendingChanges();
+      initialSelection = [...defaults];
+      selected = new Set(defaults);
+      for (const item of pending) {
+        if (defaults.has(item)) selected.delete(item);
+        else selected.add(item);
+      }
+      $('error').hidden = false;
+      $('error').textContent = pending.length
+        ? '仍有格式未生效，请在 Windows 设置中确认后重新检查。' : '已核对，所有更改均已生效。';
+      $('error').classList.toggle('error', Boolean(pending.length));
       $('review').scrollIntoView({ block: 'nearest' });
       $('skip').textContent = '关闭';
     });
     else run(() => api.finish([...selected]));
   });
   $('skip').addEventListener('click', () => run(() => api.finish(initialSelection)));
-  $('finish').addEventListener('click', () => run(() => api.finish([...selected])));
   $('refresh').addEventListener('click', refresh);
   window.addEventListener('focus', refresh);
   $('select-all').addEventListener('click', () => {
     if (!formats) return;
+    $('error').hidden = true;
     const extensions = formats[steps[step].kind];
     const all = extensions.every((extension) => selected.has(extension));
     for (const extension of extensions) {
@@ -123,6 +146,7 @@
   api.load().then((result) => {
     formats = result.formats;
     initialSelection = result.selected;
+    defaults = new Set(initialSelection);
     selected = new Set(initialSelection);
     render();
   }).catch(() => {
