@@ -1,7 +1,7 @@
 {
   "name": "mediabuds-workspace",
   "private": true,
-  "version": "0.2.12",
+  "version": "0.2.13",
   "workspaces": ["apps/electron", "packages/*"],
   "scripts": {
     "start": "npm run start --workspace @mediabuds/electron",

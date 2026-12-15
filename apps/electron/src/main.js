@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, net, protocol, screen } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, net, protocol, screen, shell } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -210,6 +210,15 @@ function createWindow() {
         await submitName('预告片');
         if (!document.querySelector('#folder-tree > .tree-item')?.textContent.includes('预告片')) throw new Error('文件重命名失败');
         if (document.querySelector('.media-item')?.textContent.includes('预告片')) throw new Error('文件重命名影响媒体列表');
+        if (window.mediaBuds.showInFolder) {
+          for (const selector of ['.media-item', '#folder-tree > .tree-item']) {
+            context(document.querySelector(selector));
+            menu('打开文件所在位置');
+            await pause();
+          }
+          const rejected = await window.mediaBuds.showInFolder('missing-id').then(() => false, () => true);
+          if (!rejected) throw new Error('无效媒体 ID 应被拒绝');
+        }
         context(document.querySelector('.playlist-chip.active'));
         menu('重命名播放列表');
         await submitName('已重命名');
@@ -551,6 +560,13 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
   handle('getPlaylists', () => store.getPlaylists());
   handle('savePlaylists', (value) => store.savePlaylists(value));
   handle('remove', (id) => store.remove(id));
+  handle('showInFolder', async id => {
+    const source = store.pathFor(id);
+    if (!source || !path.isAbsolute(source)) throw new Error('找不到该文件的原始位置');
+    const stat = await fs.promises.stat(source).catch(() => null);
+    if (!stat?.isFile()) throw new Error('无法访问原文件，请检查文件是否已移动、删除或所在设备已断开');
+    if (!uiSmoke || process.env.MEDIABUDS_SMOKE_EXPLORER === '1') shell.showItemInFolder(source);
+  });
   handle('mediaUrl', (id) => {
     if (!store.pathFor(id)) throw new Error('文件不存在');
     return `mediabuds://media/${encodeURIComponent(id)}`;

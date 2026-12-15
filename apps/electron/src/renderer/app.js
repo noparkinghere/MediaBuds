@@ -735,11 +735,17 @@
       { label: '移除播放列表', run: () => deleteList(id) }
     ];
   }
+  function locationActions(id) {
+    return typeof api.showInFolder === 'function'
+      ? [{ label: '打开文件所在位置', run: () => api.showInFolder(id) }]
+      : [];
+  }
   function fileActions(listId, mediaId) {
     const list = listFor(listId);
     const item = records.find((record) => record.id === mediaId);
     if (!list || !item) return [];
     return [
+      ...locationActions(mediaId),
       { label: '重命名文件', run: () => renameFile(listId, mediaId) },
       { label: '保存为播放列表文件', run: () => exportList(listId, [mediaId], list.names?.[mediaId] || item.name, null, true) },
       { label: '从当前播放列表移除', run: () => removeFromList(listId, mediaId) }
@@ -757,6 +763,7 @@
   }
   function libraryActions(item) {
     return [
+      ...locationActions(item.id),
       { label: '加入当前播放列表', run: async () => {
         const list = listFor(activeList);
         if (!list) return;
