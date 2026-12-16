@@ -1,4 +1,5 @@
 (() => {
+  const t = window.i18n.text;
   const $ = (id) => document.getElementById(id);
   const api = window.mediaBuds;
   const themeKey = 'mediabuds-theme';
@@ -15,7 +16,6 @@
     document.querySelectorAll('[data-theme-mode]').forEach((button) => {
       button.setAttribute('aria-pressed', String(button.dataset.themeMode === themeMode));
     });
-    $('theme-toggle').title = `界面主题：${{ system: '跟随系统', light: '浅色', dark: '深色' }[themeMode]}`;
   }
   function closeThemeMenu() {
     $('theme-menu').hidden = true;
@@ -58,6 +58,7 @@
       $('track-title').textContent = $('track-title').title = value;
     } })
   };
+  i18n.bindPage();
   let activeView = null;
   let focused = false;
   let selectionRequest = 0;
@@ -69,7 +70,7 @@
         setFocused(true);
         if (document.fullscreenEnabled) await document.body.requestFullscreen();
       }
-    } catch (_) { notify('当前设备无法切换全屏'); }
+    } catch (_) { notify(t('当前设备无法切换全屏')); }
   }
   async function resetVideoWindow() {
     try {
@@ -95,7 +96,7 @@
       document.body.classList.remove('library-collapsed', 'video-controls-hidden');
       $('back-to-library').classList.add('hidden');
     }
-    $('video-mode').textContent = value ? '主窗口' : '极简模式';
+    $('video-mode').textContent = value ? t('主窗口') : t('极简模式');
     $('video-mode').setAttribute('aria-pressed', String(value));
     if (activeView === views.video) views.video.showControls();
     if (activeView === views.image) views.image.showControls();
@@ -125,20 +126,20 @@
     for (const id of ['close-current', 'favorite-button', 'add-to-list'])
       $(id).classList.toggle('hidden', !selected);
     $('track-title').classList.toggle('hidden', !kind);
-    $('open-online').textContent = kind === 'online' ? '更换链接' : '在线流媒体';
+    $('open-online').textContent = kind === 'online' ? t('更换链接') : t('在线流媒体');
     $('video-mode').classList.toggle('hidden', !selected);
   }
   async function openOnline(service) {
     try {
       if (typeof api.onlinePlaybackAvailable === 'function' && !await api.onlinePlaybackAvailable())
-        throw new Error('请更新 Android System WebView 后再在线播放');
-      const input = await ask('哔哩哔哩', '粘贴 B 站视频、番剧或 b23.tv 分享链接', '', { link: true });
+        throw new Error(t('请更新 Android System WebView 后再在线播放'));
+      const input = await ask(t('哔哩哔哩'), t('粘贴 B 站视频、番剧或 b23.tv 分享链接'), '', { link: true });
       if (input === null) return;
       const request = ++selectionRequest;
       let parsed = service.parseBilibili(input);
       if (parsed.shortCode) parsed = service.parseBilibili(await api.resolveBilibiliShortLink(parsed.shortCode));
       if (request !== selectionRequest) return;
-      if (!parsed.playerUrl) throw new Error('短链接没有指向可播放的 B 站视频');
+      if (!parsed.playerUrl) throw new Error(t('短链接没有指向可播放的 B 站视频'));
 
       selectionSerial++;
       activeView?.clear();
@@ -207,7 +208,7 @@
     if (autoplay && ready && request === selectionRequest) await activeView.play();
   }
   function notify(message) {
-    $('toast').textContent = message;
+    $('toast').textContent = t(String(message).replace(/^Error invoking remote method .*?: Error: /, ''));
     $('toast').classList.remove('hidden');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => $('toast').classList.add('hidden'), 3500);
@@ -221,7 +222,7 @@
     input.maxLength = link ? 2048 : 60;
     input.inputMode = link ? 'url' : 'text';
     input.placeholder = link ? 'https://www.bilibili.com/video/BV…' : '';
-    input.setAttribute('aria-label', link ? 'B 站视频链接' : '输入名称');
+    input.setAttribute('aria-label', link ? t('B 站视频链接') : t('输入名称'));
     input.value = value === undefined ? '' : value;
     $('dialog-backdrop').classList.remove('hidden');
     views.online.size();
@@ -258,8 +259,11 @@
     visit(root);
     return result;
   }
+  function displayName(list) {
+    return ['default', 'favorites'].includes(list.id) ? t(list.name) : list.name;
+  }
   function renderPlaylists() {
-    $('playlist-preview').textContent = `${records.length} 个文件 · ${playlists.length - 1} 个列表`;
+    $('playlist-preview').textContent = (i18n.en ? `Files: ${records.length} · Lists: ${playlists.length - 1}` : `${records.length} 个文件 · ${playlists.length - 1} 个列表`);
     const target = $('playlist-list');
     const scroller = $('library-tree-content');
     const scrollTop = scroller.scrollTop;
@@ -276,12 +280,12 @@
       chevron.setAttribute('aria-hidden', 'true');
       const title = document.createElement('span');
       title.className = 'tree-label playlist-title';
-      title.textContent = list.name;
+      title.textContent = displayName(list);
       const count = document.createElement('span');
       count.className = 'playlist-count';
-      count.textContent = `${list.mediaIds.length} 项`;
+      count.textContent = (i18n.en ? `${list.mediaIds.length} ${list.mediaIds.length === 1 ? 'item' : 'items'}` : `${list.mediaIds.length} 项`);
       button.append(chevron, title, count);
-      button.title = list.name;
+      button.title = displayName(list);
       button.addEventListener('click', () => {
         activeList = list.id;
         if (expandedListIds.has(list.id)) expandedListIds.delete(list.id);
@@ -296,7 +300,7 @@
         tree.className = 'folder-tree';
         tree.dataset.listId = list.id;
         tree.setAttribute('role', 'tree');
-        tree.setAttribute('aria-label', `${list.name}的内容`);
+        tree.setAttribute('aria-label', i18n.en ? displayName(list) : `${list.name}的内容`);
         entry.append(tree);
       }
       target.append(entry);
@@ -371,11 +375,11 @@
     const list = $('media-list');
     list.replaceChildren();
     const visible = visibleRecords();
-    $('item-count').textContent = `${visible.length} 项`;
+    $('item-count').textContent = (i18n.en ? `${visible.length} ${visible.length === 1 ? 'item' : 'items'}` : `${visible.length} 项`);
     if (!visible.length) {
       const empty = document.createElement('div');
       empty.className = 'list-empty';
-      empty.textContent = records.length ? '没有找到匹配的媒体' : '暂无媒体文件';
+      empty.textContent = records.length ? t('没有找到匹配的媒体') : t('暂无媒体文件');
       list.append(empty);
       return;
     }
@@ -394,7 +398,7 @@
       const title = document.createElement('strong');
       title.textContent = item.name;
       const detail = document.createElement('small');
-      detail.textContent = `${item.kind === 'video' ? '视频' : item.kind === 'image' ? '图片' : '音频'} · ${sizeLabel(item.size)}`;
+      detail.textContent = `${item.kind === 'video' ? t('视频') : item.kind === 'image' ? t('图片') : t('音频')} · ${sizeLabel(item.size)}`;
       copy.append(title, detail);
       button.append(icon, copy);
       button.addEventListener('click', () => {
@@ -427,7 +431,7 @@
     if (!items.length && !(list?.folders || []).length) {
       const empty = document.createElement('div');
       empty.className = 'list-empty';
-      empty.textContent = '暂无条目';
+      empty.textContent = t('暂无条目');
       target.append(empty);
       return;
     }
@@ -541,7 +545,7 @@
         await savePlaylists();
         const open = added.length === 1 || added[0].kind === 'video';
         await select(added[0].id, { autoplay: open && added[0].kind !== 'image', focus: open });
-        notify(`已导入 ${added.length} 个文件`);
+        notify((i18n.en ? `Files imported: ${added.length}` : `已导入 ${added.length} 个文件`));
       }
     } catch (error) { notify(error.message || String(error)); }
   }
@@ -555,8 +559,8 @@
   }
   async function addImportedList(items, folders, type) {
     const sequence = playlists.filter((list) => /^(folder|file)-/.test(list.id)).length + 1;
-    let name = sequence === 1 ? '当前播放列表' : `当前播放列表 ${sequence}`;
-    for (let n = sequence + 1; playlists.some((list) => list.name === name); n++) name = `当前播放列表 ${n}`;
+    let name = sequence === 1 ? t('当前播放列表') : `${t('当前播放列表')} ${sequence}`;
+    for (let n = sequence + 1; playlists.some((list) => list.name === name); n++) name = `${t('当前播放列表')} ${n}`;
     const id = `${type}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     playlists.push({ id, name, mediaIds: [...new Set(items.map((item) => item.id))],
       paths: Object.fromEntries(items.map((item) => [item.id, item.folderPath || ''])), names: {},
@@ -576,17 +580,17 @@
       await refresh();
       if (result?.selected || added.length || folders.length) {
         await addImportedList(added, folders, 'folder');
-        notify(`已加载 ${added.length} 个媒体文件`);
+        notify((i18n.en ? `Files loaded: ${added.length}` : `已加载 ${added.length} 个媒体文件`));
       }
-      else notify('文件夹中没有找到支持的媒体文件');
+      else notify(t('文件夹中没有找到支持的媒体文件'));
     } catch (error) { notify(error.message || String(error)); }
   }
   async function createList() {
-    const name = await ask('新建播放列表', '给这个播放列表起一个名称。', '');
+    const name = await ask(t('新建播放列表'), t('给这个播放列表起一个名称。'), '');
     if (name === null) return;
     const clean = name.trim().slice(0, 60);
-    if (!clean) { notify('请输入播放列表名称'); return; }
-    if (playlists.some((list) => list.name === clean)) { notify('播放列表名称已存在'); return; }
+    if (!clean) { notify(t('请输入播放列表名称')); return; }
+    if (playlists.some((list) => list.name === clean)) { notify(t('播放列表名称已存在')); return; }
     const id = `list-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     playlists.push({ id, name: clean, mediaIds: [], paths: {}, names: {}, folders: [], treeVersion: 2 });
     try { activeList = id; expandedListIds.add(id); setMediaExpanded(false); await savePlaylists(); }
@@ -596,22 +600,22 @@
     if (!selected) return;
     const ids = listFor('favorites').mediaIds;
     const index = ids.indexOf(selected.id);
-    if (index >= 0 && addOnly) { notify('已在收藏中'); return; }
+    if (index >= 0 && addOnly) { notify(t('已在收藏中')); return; }
     if (index < 0) ids.push(selected.id); else ids.splice(index, 1);
     const favorite = listFor('favorites');
     if (!favorite.paths) favorite.paths = {};
     if (index < 0) favorite.paths[selected.id] = selected.folderPath || '';
     else delete favorite.paths[selected.id];
-    try { await savePlaylists(); notify(index < 0 ? '已加入收藏' : '已移出收藏'); }
+    try { await savePlaylists(); notify(index < 0 ? t('已加入收藏') : t('已移出收藏')); }
     catch (error) { notify(error.message || String(error)); }
   }
   async function addToList() {
     if (!selected) return;
     const custom = playlists.filter((list) => list.id !== 'favorites');
-    const name = await ask('移至播放列表', `输入播放列表名称：\n${custom.map((list) => list.name).join('、')}`, listFor(queueListId)?.name || custom[0].name);
+    const name = await ask(t('移至播放列表'), `${i18n.en ? 'Enter a playlist name:' : '输入播放列表名称：'}\n${custom.map(displayName).join(i18n.en ? ', ' : '、')}`, displayName(listFor(queueListId) || custom[0]));
     if (name === null) return;
-    const target = custom.find((list) => list.name === name.trim());
-    if (!target) { notify('找不到该播放列表'); return; }
+    const target = custom.find((list) => displayName(list) === name.trim());
+    if (!target) { notify(t('找不到该播放列表')); return; }
     if (!target.mediaIds.includes(selected.id)) target.mediaIds.push(selected.id);
     if (!target.paths) target.paths = {};
     target.paths[selected.id] = selected.folderPath || '';
@@ -624,7 +628,7 @@
     queueListId = target.id;
     activeList = target.id;
     expandedListIds.add(target.id);
-    try { await savePlaylists(); notify(`已移至「${target.name}」`); }
+    try { await savePlaylists(); notify((i18n.en ? `Moved to “${displayName(target)}”` : `已移至「${target.name}」`)); }
     catch (error) { notify(error.message || String(error)); }
   }
   function pathWithin(path, folder) { return path === folder || path.startsWith(`${folder}/`); }
@@ -633,10 +637,10 @@
     const current = listFor(id);
     if (!current || id === 'default') return;
     if (id === 'favorites') {
-      if (!await ask('清空收藏', '清空收藏中的所有条目？媒体文件仍保留在媒体列表。')) return;
+      if (!await ask(t('清空收藏'), t('清空收藏中的所有条目？媒体文件仍保留在媒体列表。'))) return;
       current.mediaIds = []; current.paths = {}; current.names = {}; current.folders = [];
     } else {
-      if (!await ask('移除播放列表', `移除「${current.name}」？媒体文件仍保留在媒体列表。`)) return;
+      if (!await ask(t('移除播放列表'), (i18n.en ? `Remove “${current.name}”? Your files will stay in the library.` : `移除「${current.name}」？媒体文件仍保留在媒体列表。`))) return;
       playlists = playlists.filter((list) => list.id !== id);
       if (activeList === id) activeList = 'default';
       expandedListIds.delete(id);
@@ -647,11 +651,11 @@
   async function renameList(id) {
     const current = listFor(id);
     if (!current || id === 'default') return;
-    const name = await ask('重命名播放列表', '输入新的播放列表名称。', current.name);
+    const name = await ask(t('重命名播放列表'), t('输入新的播放列表名称。'), current.name);
     if (name === null) return;
     const clean = name.trim().slice(0, 60);
-    if (!clean) { notify('请输入播放列表名称'); return; }
-    if (playlists.some((list) => list.id !== current.id && list.name === clean)) { notify('播放列表名称已存在'); return; }
+    if (!clean) { notify(t('请输入播放列表名称')); return; }
+    if (playlists.some((list) => list.id !== current.id && list.name === clean)) { notify(t('播放列表名称已存在')); return; }
     current.name = clean;
     try { await savePlaylists(); } catch (error) { notify(error.message || String(error)); }
   }
@@ -668,10 +672,10 @@
     const list = listFor(listId);
     const item = records.find((record) => record.id === mediaId);
     if (!list || !item) return;
-    const name = await ask('重命名文件', '仅修改此播放列表中的显示名称，原文件不会改名。', list.names?.[mediaId] || item.name);
+    const name = await ask(t('重命名文件'), t('仅修改此播放列表中的显示名称，原文件不会改名。'), list.names?.[mediaId] || item.name);
     if (name === null) return;
     const clean = name.trim().slice(0, 240);
-    if (!clean) { notify('请输入文件名称'); return; }
+    if (!clean) { notify(t('请输入文件名称')); return; }
     if (!list.names) list.names = {};
     if (clean === item.name) delete list.names[mediaId]; else list.names[mediaId] = clean;
     await savePlaylists();
@@ -679,7 +683,7 @@
   async function removeFolder(listId, folder) {
     const list = listFor(listId);
     if (!list) return;
-    if (!await ask('移除目录', `从「${list.name}」移除「${folder.split('/').pop()}」及其子目录？媒体文件仍保留在媒体列表。`)) return;
+    if (!await ask(t('移除目录'), (i18n.en ? `Remove “${folder.split('/').pop()}” and its subfolders from “${displayName(list)}”? Your files will stay in the library.` : `从「${list.name}」移除「${folder.split('/').pop()}」及其子目录？媒体文件仍保留在媒体列表。`))) return;
     const removed = list.mediaIds.filter((id) => pathWithin(String(list.paths?.[id] || ''), folder));
     list.mediaIds = list.mediaIds.filter((id) => !removed.includes(id));
     for (const id of removed) { if (list.paths) delete list.paths[id]; if (list.names) delete list.names[id]; }
@@ -691,15 +695,15 @@
     const list = listFor(listId);
     if (!list) return;
     const oldName = folder.split('/').pop();
-    const answer = await ask('重命名目录', '仅修改此播放列表中的目录名称，原文件夹不会改名。', oldName);
+    const answer = await ask(t('重命名目录'), t('仅修改此播放列表中的目录名称，原文件夹不会改名。'), oldName);
     if (answer === null) return;
     const name = answer.trim().slice(0, 120);
-    if (!name || name === '.' || name === '..' || /[\\/]/.test(name)) { notify('目录名称不能包含斜杠'); return; }
+    if (!name || name === '.' || name === '..' || /[\\/]/.test(name)) { notify(t('目录名称不能包含斜杠')); return; }
     const parent = folder.includes('/') ? folder.slice(0, folder.lastIndexOf('/')) : '';
     const replacement = parent ? `${parent}/${name}` : name;
     const existingPaths = [...(list.folders || []), ...Object.values(list.paths || {})];
     if (replacement !== folder && existingPaths.some((path) => pathWithin(String(path), replacement))) {
-      notify('同级目录名称已存在'); return;
+      notify(t('同级目录名称已存在')); return;
     }
     const replace = (path) => pathWithin(path, folder) ? replacement + path.slice(folder.length) : path;
     list.paths = Object.fromEntries(list.mediaIds.map((id) => [id, replace(String(list.paths?.[id] || ''))]));
@@ -719,25 +723,25 @@
     const folders = flat ? [] : rootPath
       ? (current.folders || []).filter((path) => path !== rootPath && pathWithin(path, rootPath)).map((path) => childPath(path, rootPath))
       : current.folders || [];
-    const name = nameOverride || current.name;
+    const name = nameOverride || displayName(current);
     try {
       const saved = await api.exportPlaylistFile({ format: 'MediaBudsPlaylist', version: 1, name, items, folders });
-      if (saved) notify(`已保存「${name}」播放列表文件`);
+      if (saved) notify((i18n.en ? `Saved playlist “${name}”` : `已保存「${name}」播放列表文件`));
     } catch (error) { notify(error.message || String(error)); }
   }
   function playlistActions(id) {
     const list = listFor(id);
     if (!list) return [];
-    if (id === 'default') return [{ label: '保存为播放列表文件', run: () => exportList(id) }];
+    if (id === 'default') return [{ label: t('保存为播放列表文件'), run: () => exportList(id) }];
     return [
-      { label: '重命名播放列表', run: () => renameList(id) },
-      { label: '保存为播放列表文件', run: () => exportList(id) },
-      { label: '移除播放列表', run: () => deleteList(id) }
+      { label: t('重命名播放列表'), run: () => renameList(id) },
+      { label: t('保存为播放列表文件'), run: () => exportList(id) },
+      { label: t('移除播放列表'), run: () => deleteList(id) }
     ];
   }
   function locationActions(id) {
     return typeof api.showInFolder === 'function'
-      ? [{ label: '打开文件所在位置', run: () => api.showInFolder(id) }]
+      ? [{ label: t('打开文件所在位置'), run: () => api.showInFolder(id) }]
       : [];
   }
   function fileActions(listId, mediaId) {
@@ -746,25 +750,25 @@
     if (!list || !item) return [];
     return [
       ...locationActions(mediaId),
-      { label: '重命名文件', run: () => renameFile(listId, mediaId) },
-      { label: '保存为播放列表文件', run: () => exportList(listId, [mediaId], list.names?.[mediaId] || item.name, null, true) },
-      { label: '从当前播放列表移除', run: () => removeFromList(listId, mediaId) }
+      { label: t('重命名文件'), run: () => renameFile(listId, mediaId) },
+      { label: t('保存为播放列表文件'), run: () => exportList(listId, [mediaId], list.names?.[mediaId] || item.name, null, true) },
+      { label: t('从当前播放列表移除'), run: () => removeFromList(listId, mediaId) }
     ];
   }
   function folderActions(listId, folder) {
     const list = listFor(listId);
     if (!list) return [];
     return [
-      { label: '重命名目录', run: () => renameFolder(listId, folder) },
-      { label: '保存为播放列表文件', run: () => exportList(listId,
+      { label: t('重命名目录'), run: () => renameFolder(listId, folder) },
+      { label: t('保存为播放列表文件'), run: () => exportList(listId,
         list.mediaIds.filter((id) => pathWithin(String(list.paths?.[id] || ''), folder)), folder.split('/').pop(), folder) },
-      { label: '从当前播放列表移除目录', run: () => removeFolder(listId, folder) }
+      { label: t('从当前播放列表移除目录'), run: () => removeFolder(listId, folder) }
     ];
   }
   function libraryActions(item) {
     return [
       ...locationActions(item.id),
-      { label: '加入当前播放列表', run: async () => {
+      { label: t('加入当前播放列表'), run: async () => {
         const list = listFor(activeList);
         if (!list) return;
         if (!list.mediaIds.includes(item.id)) list.mediaIds.push(item.id);
@@ -772,11 +776,11 @@
         list.paths[item.id] = '';
         await savePlaylists();
       } },
-      { label: '从媒体列表移除', run: () => removeItem(item) }
+      { label: t('从媒体列表移除'), run: () => removeItem(item) }
     ];
   }
   async function clearAllLists() {
-    if (!await ask('清空全部播放列表', '移除所有播放列表并清空收藏？媒体列表和原始文件仍会保留。')) return;
+    if (!await ask(t('清空全部播放列表'), t('移除所有播放列表并清空收藏？媒体列表和原始文件仍会保留。'))) return;
     const favorite = listFor('favorites') || { id: 'favorites', name: '我的收藏' };
     playlists = [{ ...favorite, mediaIds: [], paths: {}, names: {}, folders: [], treeVersion: 2 },
       { id: 'default', name: '默认播放列表', mediaIds: [], paths: {}, names: {}, folders: [], treeVersion: 2 }];
@@ -790,7 +794,7 @@
     try {
       const data = await api.importPlaylistFile();
       if (!data) return;
-      if (data.format !== 'MediaBudsPlaylist' || data.version !== 1 || !Array.isArray(data.items) || data.items.length > 10000) throw new Error('播放列表文件格式无效');
+      if (data.format !== 'MediaBudsPlaylist' || data.version !== 1 || !Array.isArray(data.items) || data.items.length > 10000) throw new Error(t('播放列表文件格式无效'));
       const ids = [];
       const paths = {};
       const names = {};
@@ -815,7 +819,7 @@
         }
         else if (!item) missing++;
       }
-      const base = String(data.name || '导入的播放列表').trim().slice(0, 60) || '导入的播放列表';
+      const base = String(data.name || t('导入的播放列表')).trim().slice(0, 60) || t('导入的播放列表');
       let name = base;
       for (let n = 2; playlists.some((list) => list.name === name); n++) name = `${base} (${n})`;
       const id = `list-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -826,11 +830,11 @@
       expandedListIds.add(id);
       setMediaExpanded(false);
       await savePlaylists();
-      notify(missing ? `已导入 ${ids.length} 项，${missing} 项未在媒体库找到` : `已导入「${name}」`);
+      notify(missing ? (i18n.en ? `Imported: ${ids.length}. Missing from library: ${missing}.` : `已导入 ${ids.length} 项，${missing} 项未在媒体库找到`) : (i18n.en ? `Imported “${name}”` : `已导入「${name}」`));
     } catch (error) { notify(error.message || String(error)); }
   }
   async function removeItem(item) {
-    if (!await ask('移出媒体库', `从媒体库移除「${item.name}」？原始文件不会被删除。`)) return;
+    if (!await ask(t('移出媒体库'), (i18n.en ? `Remove “${item.name}” from your library? The original file will stay on disk.` : `从媒体库移除「${item.name}」？原始文件不会被删除。`))) return;
     try {
       if (selected?.id === item.id) closeCurrent();
       await api.remove(item.id);
@@ -856,7 +860,53 @@
     }
   }
   $('import-button').addEventListener('click', importFiles);
+  const settings = $('settings-dialog');
+  const languageMenu = $('language-menu');
+  const languageToggle = $('language-toggle');
+  function showLanguages(open) {
+    languageMenu.hidden = !open;
+    languageToggle.setAttribute('aria-expanded', String(open));
+  }
+  function updatePreferences() {
+    for (const button of document.querySelectorAll('[data-language]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.language === document.documentElement.lang));
+    }
+    if (!$('association-guide').hidden) {
+      $('association-hint').textContent = t('选择用 MediaBuds 打开的视频、音频和图片格式。');
+    }
+  }
+  updatePreferences();
+  $('settings-toggle').addEventListener('click', () => {
+    closeThemeMenu();
+    showLanguages(false);
+    settings.showModal();
+    views.online.size();
+  });
+  $('settings-close').addEventListener('click', () => settings.close());
+  settings.addEventListener('close', () => views.online.size());
+  languageToggle.addEventListener('click', () => {
+    closeThemeMenu();
+    showLanguages(languageMenu.hidden);
+  });
+  document.addEventListener('click', event => {
+    if (!languageToggle.contains(event.target) && !languageMenu.contains(event.target)) showLanguages(false);
+  });
+  for (const button of document.querySelectorAll('[data-language]')) {
+    button.addEventListener('click', () => {
+      i18n.select(button.dataset.language);
+      showLanguages(false);
+      if (!settings.open) languageToggle.focus();
+      updatePreferences();
+      $('video-mode').textContent = focused ? t('主窗口') : t('极简模式');
+      $('open-online').textContent = activeView === views.online ? t('更换链接') : t('在线流媒体');
+      renderPlaylists();
+      renderList();
+      renderTree();
+      updateViewQueue();
+    });
+  }
   $('theme-toggle').addEventListener('click', () => {
+    showLanguages(false);
     const opening = $('theme-menu').hidden;
     $('theme-menu').hidden = !opening;
     $('theme-toggle').setAttribute('aria-expanded', String(opening));
@@ -866,7 +916,7 @@
     try { localStorage.setItem(themeKey, themeMode); } catch (_) { /* Keep the choice for this session. */ }
     applyTheme();
     closeThemeMenu();
-    $('theme-toggle').focus();
+    if (!settings.open) $('theme-toggle').focus();
   }));
   document.addEventListener('click', (event) => {
     if (!$('theme-menu').hidden && !$('theme-menu').contains(event.target) && !$('theme-toggle').contains(event.target)) closeThemeMenu();
@@ -911,7 +961,7 @@
   $('back-to-library').addEventListener('click', closeCurrent);
   if (typeof api.associationGuideAvailable === 'function') {
     const button = $('association-guide');
-    api.associationGuideAvailable().then((available) => { button.hidden = !available; })
+    api.associationGuideAvailable().then((available) => { button.hidden = !available; updatePreferences(); })
       .catch((error) => notify(error.message));
     button.addEventListener('click', () => api.openAssociationGuide().catch((error) => notify(error.message)));
   }
@@ -937,10 +987,11 @@
   $('scrim').addEventListener('click', () => document.body.classList.remove('library-open'));
 
   document.addEventListener('keydown', (event) => {
-    if ($('online-services').open || $('speed-export').open) return;
+    if (settings.open || $('online-services').open || $('speed-export').open) return;
     if ($('video-help').open && event.code !== 'KeyH') return;
     if (event.code === 'Escape') {
-      if (!$('theme-menu').hidden) { closeThemeMenu(); $('theme-toggle').focus(); }
+      if (!languageMenu.hidden) { showLanguages(false); languageToggle.focus(); }
+      else if (!$('theme-menu').hidden) { closeThemeMenu(); $('theme-toggle').focus(); }
       else if (dialogResolve) finishDialog(null);
       else if (document.fullscreenElement) {
         event.preventDefault();

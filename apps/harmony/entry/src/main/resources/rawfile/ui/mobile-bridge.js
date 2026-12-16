@@ -1,4 +1,5 @@
 (function () {
+  const t = window.i18n.text;
   if (window.mediaBuds) return;
   let sequence = 0;
   const pending = new Map();
@@ -15,7 +16,7 @@
       const native = window.MediaBudsNative;
       if (!native || (typeof native.invoke !== 'function' && typeof native.postMessage !== 'function')) {
         pending.delete(id);
-        reject(new Error('未连接到本地播放器'));
+        reject(new Error(t('未连接到本地播放器')));
         return;
       }
       const message = JSON.stringify({ id, method, args });

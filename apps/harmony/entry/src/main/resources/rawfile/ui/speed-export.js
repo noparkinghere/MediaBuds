@@ -1,4 +1,5 @@
 (() => {
+  const t = window.i18n.text;
   const formats = {
     audio: [['weba', 'audio/webm;codecs=opus']],
     video: [['webm', 'video/webm;codecs=vp8,opus']]
@@ -37,7 +38,7 @@
           if (!token) return;
           cancel.disabled = false;
           progress.value = 0;
-          status.textContent = `正在以 ${rate}× 处理 ${item.name}`;
+          status.textContent = (i18n.en ? `Processing ${item.name} at ${rate}×` : `正在以 ${rate}× 处理 ${item.name}`);
           dialog.showModal();
           media.crossOrigin = 'anonymous';
           media.muted = true;
@@ -48,14 +49,14 @@
           media.preservesPitch = true;
           const ready = new Promise((resolve, reject) => {
             media.addEventListener('loadeddata', resolve, { once: true });
-            media.addEventListener('error', () => reject(new Error('无法读取原始媒体文件')), { once: true });
+            media.addEventListener('error', () => reject(new Error(t('无法读取原始媒体文件'))), { once: true });
             job.signal.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')), { once: true });
           });
           media.src = source;
           await ready;
-          if (!Number.isFinite(media.duration) || media.duration <= 0) throw new Error('无法读取媒体时长');
+          if (!Number.isFinite(media.duration) || media.duration <= 0) throw new Error(t('无法读取媒体时长'));
           stream = media.captureStream();
-          if (!stream.getTracks().length) throw new Error('无法捕获媒体轨道');
+          if (!stream.getTracks().length) throw new Error(t('无法捕获媒体轨道'));
           recorder = new MediaRecorder(stream, { mimeType });
           let pending = Promise.resolve();
           let failed;
@@ -63,7 +64,7 @@
           const stop = () => { if (recorder.state !== 'inactive') recorder.stop(); };
           const stopped = new Promise(resolve => recorder.addEventListener('stop', resolve, { once: true }));
           const fail = error => { failed = error; stop(); };
-          recorder.addEventListener('error', ({ error }) => fail(new Error(`编码倍速文件失败${error?.message ? `（${error.message}）` : ''}`)));
+          recorder.addEventListener('error', ({ error }) => fail(new Error(`${i18n.en ? 'Encoding failed' : '编码倍速文件失败'}${error?.message ? `（${error.message}）` : ''}`)));
           recorder.addEventListener('dataavailable', ({ data }) => {
             if (!data.size || failed || job.signal.aborted) return;
             bytes += data.size;
@@ -73,7 +74,7 @@
           });
           media.addEventListener('timeupdate', () => { progress.value = media.currentTime / media.duration; });
           media.addEventListener('ended', stop, { once: true });
-          media.addEventListener('error', () => fail(new Error('读取媒体时发生错误')), { once: true });
+          media.addEventListener('error', () => fail(new Error(t('读取媒体时发生错误'))), { once: true });
           job.signal.addEventListener('abort', stop, { once: true });
           recorder.start(1000);
           await media.play();
@@ -81,11 +82,11 @@
           await pending;
           if (job.signal.aborted) return;
           if (failed) throw failed;
-          if (!bytes || !media.ended) throw new Error('倍速文件未能完整编码');
+          if (!bytes || !media.ended) throw new Error(t('倍速文件未能完整编码'));
           cancel.disabled = true;
           const saved = await api.finishSpeedExport(token, true);
           token = null;
-          if (saved) notify('倍速文件已保存');
+          if (saved) notify(t('倍速文件已保存'));
         } catch (error) {
           if (!job.signal.aborted) notify(error.message);
         } finally {

@@ -29,13 +29,13 @@ contextBridge.exposeInMainWorld('mediaBuds', {
     ipcRenderer.on('mediabuds:external-open', listener);
     return () => ipcRenderer.removeListener('mediabuds:external-open', listener);
   },
-  importFiles: () => call('importFiles'),
+  importFiles: () => call('importFiles', document.documentElement.lang),
   importFolder: () => call('importFolder'),
   getPlaylists: () => call('getPlaylists'),
   savePlaylists: (lists) => call('savePlaylists', lists),
   remove: (id) => call('remove', id),
   mediaUrl: (id) => call('mediaUrl', id),
   lyrics: id => call('lyrics', id),
-  exportPlaylistFile: (value) => call('exportPlaylistFile', value),
-  importPlaylistFile: () => call('importPlaylistFile')
+  exportPlaylistFile: (value) => call('exportPlaylistFile', value, document.documentElement.lang),
+  importPlaylistFile: () => call('importPlaylistFile', document.documentElement.lang)
 });

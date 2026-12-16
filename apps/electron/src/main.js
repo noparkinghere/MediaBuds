@@ -103,6 +103,22 @@ function createWindow() {
         if (onlineInput.inputMode !== 'url' || document.querySelector('#dialog-backdrop').classList.contains('hidden'))
           throw new Error('选择 B 站后未打开链接输入框');
         document.querySelector('#dialog-cancel').click();
+        const tools = [...document.querySelectorAll('.topbar-actions button')];
+        if (tools.length !== 3 || tools.some(button => button.textContent.trim() || !button.title || !button.querySelector('svg')))
+          throw new Error('Expected three labeled icons');
+        document.querySelector('#language-toggle').click();
+        document.querySelector('#language-menu [data-language="en"]').click();
+        document.querySelector('#settings-toggle').click();
+        const settings = document.querySelector('#settings-dialog');
+        if (!settings.open || document.documentElement.lang !== 'en' || localStorage.getItem('mediabuds-language') !== 'en' ||
+            document.querySelector('#settings-title').textContent !== 'Settings' ||
+            document.querySelector('#association-guide').textContent !== 'Set default apps' ||
+            document.querySelector('#welcome-import').textContent !== 'Choose files')
+          throw new Error('English settings failed');
+        settings.querySelector('[data-language="zh-CN"]').click();
+        document.querySelector('#settings-close').click();
+        if (settings.open || tools[0].title !== '设置' || document.querySelector('#settings-title').textContent !== '设置')
+          throw new Error('Chinese settings failed');
         const themeButton = document.querySelector('#theme-toggle');
         themeButton.click();
         if (themeButton.getAttribute('aria-expanded') !== 'true') throw new Error('主题菜单未打开');
@@ -543,8 +559,8 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
     pendingOpenPaths.clear();
     return store.import(sources);
   });
-  handle('importFiles', async () => {
-    const result = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'], filters: [{ name: '媒体文件', extensions: Object.values(mediaExtensions).flat() }] });
+  handle('importFiles', async (language) => {
+    const result = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'], filters: [{ name: language === 'en' ? 'Media files' : '媒体文件', extensions: Object.values(mediaExtensions).flat() }] });
     return result.canceled ? [] : store.import(result.filePaths);
   });
   handle('importFolder', async () => {
@@ -571,21 +587,21 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
     if (!store.pathFor(id)) throw new Error('文件不存在');
     return `mediabuds://media/${encodeURIComponent(id)}`;
   });
-  handle('exportPlaylistFile', async (value) => {
+  handle('exportPlaylistFile', async (value, language) => {
     if (!value || value.format !== 'MediaBudsPlaylist' || value.version !== 1 || !Array.isArray(value.items) || value.items.length > 10000) throw new Error('播放列表数据无效');
     if (uiSmoke) {
       fs.writeFileSync(path.join(smokeDataDir, 'playlist.mbplaylist'), JSON.stringify(value), 'utf8');
       return true;
     }
     const name = String(value.name || '播放列表').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60);
-    const result = await dialog.showSaveDialog({ defaultPath: `${name}.mbplaylist`, filters: [{ name: 'MediaBuds 播放列表', extensions: ['mbplaylist'] }] });
+    const result = await dialog.showSaveDialog({ defaultPath: `${name}.mbplaylist`, filters: [{ name: language === 'en' ? 'MediaBuds playlists' : 'MediaBuds 播放列表', extensions: ['mbplaylist'] }] });
     if (result.canceled || !result.filePath) return false;
     fs.writeFileSync(result.filePath, JSON.stringify(value, null, 2), 'utf8');
     return true;
   });
-  handle('importPlaylistFile', async () => {
+  handle('importPlaylistFile', async (language) => {
     if (uiSmoke) return JSON.parse(fs.readFileSync(path.join(smokeDataDir, 'playlist.mbplaylist'), 'utf8'));
-    const result = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'MediaBuds 播放列表', extensions: ['mbplaylist', 'json'] }] });
+    const result = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: language === 'en' ? 'MediaBuds playlists' : 'MediaBuds 播放列表', extensions: ['mbplaylist', 'json'] }] });
     if (result.canceled || !result.filePaths.length) return null;
     if (fs.statSync(result.filePaths[0]).size > 4 * 1024 * 1024) throw new Error('播放列表文件过大');
     return JSON.parse(fs.readFileSync(result.filePaths[0], 'utf8'));

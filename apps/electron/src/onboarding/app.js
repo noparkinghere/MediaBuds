@@ -1,10 +1,13 @@
 (() => {
+  const t = window.i18n.text;
+  i18n.bindPage();
+  document.title = t(document.title);
   const api = window.associationGuide;
   const $ = (id) => document.getElementById(id);
   const steps = [
-    { kind: 'video', title: '视频文件' },
-    { kind: 'audio', title: '音频文件' },
-    { kind: 'image', title: '图片文件' }
+    { kind: 'video', title: t('视频文件') },
+    { kind: 'audio', title: t('音频文件') },
+    { kind: 'image', title: t('图片文件') }
   ];
   let step = 0;
   let formats;
@@ -31,16 +34,16 @@
   function updateSelection() {
     const extensions = formats[steps[step].kind];
     const count = extensions.filter((extension) => selected.has(extension)).length;
-    $('selected-count').textContent = `本页已选 ${count} / ${extensions.length}`;
-    $('select-all').textContent = count === extensions.length ? '取消本页全选' : '全选本页';
+    $('selected-count').textContent = (i18n.en ? `Selected: ${count} / ${extensions.length}` : `本页已选 ${count} / ${extensions.length}`);
+    $('select-all').textContent = count === extensions.length ? t('取消本页全选') : t('全选本页');
     const pending = pendingChanges();
     $('review').hidden = step !== steps.length - 1;
-    $('selected-formats').textContent = pending.map(item => `.${item} → ${selected.has(item) ? 'MediaBuds' : '选择其他应用'}`).join('、');
-    $('status').textContent = busy ? '正在应用，请保持 Windows 设置窗口在前台…'
-      : checking ? '正在检查 Windows 默认应用…' : !defaults ? '无法读取默认应用，请重试。'
-      : pending.length ? `待处理 ${pending.length} 项` : '没有待处理的更改';
-    $('next').textContent = step < steps.length - 1 ? '下一步'
-      : pending.length ? '应用更改' : '完成';
+    $('selected-formats').textContent = pending.map(item => `.${item} → ${selected.has(item) ? 'MediaBuds' : t('选择其他应用')}`).join(i18n.en ? ', ' : '、');
+    $('status').textContent = busy ? t('正在应用，请保持 Windows 设置窗口在前台…')
+      : checking ? t('正在检查 Windows 默认应用…') : !defaults ? t('无法读取默认应用，请重试。')
+      : pending.length ? (i18n.en ? `Pending: ${pending.length}` : `待处理 ${pending.length} 项`) : t('没有待处理的更改');
+    $('next').textContent = step < steps.length - 1 ? t('下一步')
+      : pending.length ? t('应用更改') : t('完成');
     $('next').disabled = busy || checking;
   }
 
@@ -51,7 +54,7 @@
 
   function render(focus = false) {
     const { kind, title } = steps[step];
-    $('title').textContent = `选择${title}格式`;
+    $('title').textContent = (i18n.en ? `${title}` : `选择${title}格式`);
     document.querySelectorAll('[data-step]').forEach((button, index) => {
       if (step === index) button.setAttribute('aria-current', 'step');
       else button.removeAttribute('aria-current');
@@ -95,7 +98,7 @@
     try { await operation(); }
     catch (_) {
       $('error').classList.add('error');
-      $('error').textContent = '操作未完成，请重试。';
+      $('error').textContent = t('操作未完成，请重试。');
       $('error').hidden = false;
     } finally {
       busy = false;
@@ -118,10 +121,10 @@
       }
       $('error').hidden = false;
       $('error').textContent = pending.length
-        ? '仍有格式未生效，请在 Windows 设置中确认后重新检查。' : '已核对，所有更改均已生效。';
+        ? t('仍有格式未生效，请在 Windows 设置中确认后重新检查。') : t('已核对，所有更改均已生效。');
       $('error').classList.toggle('error', Boolean(pending.length));
       $('review').scrollIntoView({ block: 'nearest' });
-      $('skip').textContent = '关闭';
+      $('skip').textContent = t('关闭');
     });
     else run(() => api.finish([...selected]));
   });
@@ -150,7 +153,7 @@
     selected = new Set(initialSelection);
     render();
   }).catch(() => {
-    $('error').textContent = '无法加载媒体格式。请关闭此窗口后重试。';
+    $('error').textContent = t('无法加载媒体格式。请关闭此窗口后重试。');
     $('error').hidden = false;
   });
 })();

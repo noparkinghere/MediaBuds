@@ -1,4 +1,5 @@
 (() => {
+  const t = window.i18n.text;
   window.createAudioView = (root, actions) => {
     const audio = root.querySelector('audio');
     const transport = window.createMediaTransport(audio, root.querySelector('[data-controls]'), actions);
@@ -29,19 +30,25 @@
     function setExpanded(value) {
       panel.hidden = !value;
       expand.setAttribute('aria-expanded', String(value));
-      expand.title = value ? '收起歌单和歌词' : '展开歌单和歌词';
+      expand.title = value ? t('收起歌单和歌词') : t('展开歌单和歌词');
       expand.setAttribute('aria-label', expand.title);
-      expand.textContent = value ? '收起 ︿' : '歌单 · 歌词 ﹀';
+      expand.textContent = value ? t('收起 ︿') : t('歌单 · 歌词 ﹀');
       if (value) syncLyrics();
     }
     setExpanded(false);
+    document.addEventListener('languagechange', () => {
+      setExpanded(!panel.hidden);
+      label.textContent = !audio.hasAttribute('src') ? t('音频') : audio.ended ? t('播放结束') : audio.paused ? t('已暂停') : t('正在播放');
+      if (lyrics.dataset.empty) lyrics.textContent = t('暂无歌词 · 可在歌曲旁放置同名 .lrc 文件');
+    });
     expand.addEventListener('click', () => {
       setExpanded(panel.hidden);
       actions.resizeAudio(!panel.hidden);
     });
     audio.addEventListener('timeupdate', syncLyrics);
     async function readLyrics(id) {
-      lyrics.textContent = '正在读取…';
+      delete lyrics.dataset.empty;
+      lyrics.textContent = t('正在读取…');
       let text = '';
       try { text = await actions.lyrics?.(id) || ''; } catch { /* Optional sidecar. */ }
       if (actions.currentItem()?.id !== id) return;
@@ -57,12 +64,13 @@
       }
       lines.sort((a, b) => a.time - b.time);
       lyrics.replaceChildren(...lines.map(line => line.node));
-      if (!lines.length) lyrics.textContent = text.trim() || '暂无歌词 · 可在歌曲旁放置同名 .lrc 文件';
+      if (!lines.length && !text.trim()) lyrics.dataset.empty = "true";
+      if (!lines.length) lyrics.textContent = text.trim() || t('暂无歌词 · 可在歌曲旁放置同名 .lrc 文件');
       syncLyrics();
     }
-    audio.addEventListener('play', () => { label.textContent = '正在播放'; });
-    audio.addEventListener('pause', () => { label.textContent = '已暂停'; });
-    audio.addEventListener('ended', () => { label.textContent = '播放结束'; });
+    audio.addEventListener('play', () => { label.textContent = t('正在播放'); });
+    audio.addEventListener('pause', () => { label.textContent = t('已暂停'); });
+    audio.addEventListener('ended', () => { label.textContent = t('播放结束'); });
 
     return {
       ...transport,
@@ -89,12 +97,12 @@
         lyrics.replaceChildren();
         tracks.replaceChildren();
         transport.clear();
-        label.textContent = '音频';
+        label.textContent = t('音频');
       },
       updateQueue(index, count, nextTitle) {
         transport.updateQueue(index, count);
         queue.textContent = count > 1 && index >= 0
-          ? `第 ${index + 1} / ${count} 首${nextTitle ? ` · 下一首：${nextTitle}` : ''}`
+          ? (i18n.en ? `Track ${index + 1} / ${count}${nextTitle ? ` · Next: ${nextTitle}` : ''}` : `第 ${index + 1} / ${count} 首${nextTitle ? ` · 下一首：${nextTitle}` : ''}`)
           : '';
       }
     };

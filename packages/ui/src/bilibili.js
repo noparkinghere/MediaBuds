@@ -1,4 +1,5 @@
 (() => {
+  const t = globalThis.i18n?.text ?? (source => source);
   const videoId = /^(BV[0-9A-Za-z]{10}|av[1-9]\d{0,15})$/;
   const episodeId = /^(ep|ss)([1-9]\d{0,15})$/;
   const pageHosts = new Set(['bilibili.com', 'www.bilibili.com', 'm.bilibili.com']);
@@ -12,10 +13,10 @@
     try {
       url = new URL(/^(?:(?:www|m)\.)?bilibili\.com\/|^b23\.tv\//i.test(raw) ? `https://${raw}` : raw);
     } catch (_) {
-      throw new Error('请输入 B 站视频链接或 BV / AV 号');
+      throw new Error(t('请输入 B 站视频链接或 BV / AV 号'));
     }
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port)
-      throw new Error('请输入有效的 B 站视频链接');
+      throw new Error(t('请输入有效的 B 站视频链接'));
 
     const segments = url.pathname.replace(/\/$/, '').split('/').slice(1);
     let id;
@@ -26,7 +27,7 @@
       if (segments[0] === 'video' && segments.length === 2 && videoId.test(segments[1])) id = segments[1];
       if (segments[0] === 'bangumi' && segments[1] === 'play' && segments.length === 3 && episodeId.test(segments[2])) id = segments[2];
     }
-    if (!id) throw new Error('仅支持 B 站视频或番剧链接');
+    if (!id) throw new Error(t('仅支持 B 站视频或番剧链接'));
 
     const part = url.searchParams.get('p');
     const start = url.searchParams.get('t');
@@ -44,7 +45,7 @@
   }
 
   function bilibiliDetails(id, response) {
-    if (response?.code !== 0) throw new Error('B 站暂未返回分集信息');
+    if (response?.code !== 0) throw new Error(t('B 站暂未返回分集信息'));
     if (videoId.test(id)) {
       const data = response.data;
       const collection = (data?.ugc_season?.sections || []).flatMap(section =>

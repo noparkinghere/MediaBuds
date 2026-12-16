@@ -1,4 +1,5 @@
 (() => {
+  const t = window.i18n.text;
   window.createVideoView = (root, actions) => {
     const video = root.querySelector('video');
     const viewport = root.querySelector('.video-viewport');
@@ -124,7 +125,7 @@
         queueMicrotask(showControls);
     });
     document.addEventListener('fullscreenchange', () => {
-      const label = document.fullscreenElement ? '退出全屏' : '全屏';
+      const label = document.fullscreenElement ? t('退出全屏') : t('全屏');
       fullscreen.title = label;
       fullscreen.setAttribute('aria-label', label);
     });

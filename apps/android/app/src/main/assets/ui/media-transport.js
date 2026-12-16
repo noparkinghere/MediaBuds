@@ -1,4 +1,5 @@
 (() => {
+  const t = window.i18n.text;
   function formatTime(seconds) {
     if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
     const total = Math.floor(seconds);
@@ -29,7 +30,7 @@
       exportSpeed.disabled = !seekable;
     }
     function updatePlay() {
-      const label = media.paused ? '播放' : '暂停';
+      const label = media.paused ? t('播放') : t('暂停');
       action('play').classList.toggle('is-playing', !media.paused);
       action('play').title = label;
       action('play').setAttribute('aria-label', label);
@@ -40,7 +41,7 @@
       try { await media.play(); }
       catch (error) {
         if (request === generation && error.name !== 'AbortError' && !media.error)
-          notify('无法开始播放，请使用播放按钮重试');
+          notify(t('无法开始播放，请使用播放按钮重试'));
       }
     }
     function toggle() {
@@ -62,16 +63,18 @@
     for (const event of ['play', 'pause', 'ended', 'emptied']) media.addEventListener(event, updatePlay);
     media.addEventListener('ended', () => { if (media.ended) adjacent(1, true, true); });
     media.addEventListener('error', () => {
-      if (media.hasAttribute('src') && media.error) notify('该文件无法播放，请检查编码或原文件位置');
+      if (media.hasAttribute('src') && media.error) notify(t('该文件无法播放，请检查编码或原文件位置'));
     });
-    media.addEventListener('volumechange', () => {
+    function updateVolume() {
       volume.value = media.volume * 100;
-      const label = media.muted ? '取消静音' : '静音';
-      action('mute').textContent = media.muted ? '已静音' : '音量';
+      const label = media.muted ? t('取消静音') : t('静音');
+      action('mute').textContent = media.muted ? t('已静音') : t('音量');
       action('mute').title = label;
       action('mute').setAttribute('aria-label', label);
       action('mute').setAttribute('aria-pressed', String(media.muted));
-    });
+    }
+    media.addEventListener('volumechange', updateVolume);
+    document.addEventListener('languagechange', () => { updatePlay(); updateVolume(); });
     action('play').addEventListener('click', toggle);
     action('previous').addEventListener('click', () => adjacent(-1, true));
     action('next').addEventListener('click', () => adjacent(1, true));

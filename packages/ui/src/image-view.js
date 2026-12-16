@@ -1,4 +1,5 @@
 (() => {
+  const t = window.i18n.text;
   window.createImageView = (root, { adjacent, fullscreen, notify }) => {
     const viewport = root.querySelector('#photo-viewport');
     const photo = root.querySelector('#photo');
@@ -64,15 +65,19 @@
       clearInterval(timer);
       timer = undefined;
       slideshow.setAttribute('aria-pressed', 'false');
-      slideshow.textContent = '幻灯片';
+      slideshow.textContent = t('幻灯片');
     }
     function play() {
       if (next.disabled) return;
       stop();
       timer = setInterval(() => adjacent(1, true), intervals[intervalIndex] * 1000);
       slideshow.setAttribute('aria-pressed', 'true');
-      slideshow.textContent = '暂停';
+      slideshow.textContent = t('暂停');
     }
+    document.addEventListener('languagechange', () => {
+      slideshow.textContent = timer ? t('暂停') : t('幻灯片');
+      interval.textContent = t(`${intervals[intervalIndex]} 秒`);
+    });
     function toggle() { if (timer) stop(); else play(); }
     function browse(step) { adjacent(step, Boolean(timer)); }
     function rotate() {
@@ -84,7 +89,7 @@
     photo.addEventListener('error', () => {
       if (!photo.hasAttribute('src')) return;
       stop();
-      notify('图片无法显示，请检查原文件和设备的解码支持');
+      notify(t('图片无法显示，请检查原文件和设备的解码支持'));
     });
     new ResizeObserver(draw).observe(viewport);
     fit.addEventListener('click', () => setScale(null));
@@ -98,7 +103,7 @@
     slideshow.addEventListener('click', toggle);
     interval.addEventListener('click', () => {
       intervalIndex = (intervalIndex + 1) % intervals.length;
-      interval.textContent = `${intervals[intervalIndex]} 秒`;
+      interval.textContent = t(`${intervals[intervalIndex]} 秒`);
       if (timer) play();
     });
     viewport.addEventListener('wheel', (event) => {

@@ -14,7 +14,21 @@
   <div class="shell">
     <header class="app-topbar">
       <div class="topbar-brand"><span class="topbar-icon"><img src="app-icon.png" alt=""></span><strong>MediaBuds</strong><span class="topbar-subtitle">本地媒体伴侣</span></div>
-      <div class="topbar-actions"><span class="topbar-status"><i></i> 离线可用</span><button id="association-guide" class="theme-toggle association-guide" type="button" title="设置默认打开方式" hidden>默认应用</button><button id="theme-toggle" class="theme-toggle" type="button" aria-label="切换界面主题" aria-haspopup="true" aria-expanded="false" aria-controls="theme-menu" title="切换界面主题">◐ <span>主题</span></button></div>
+      <div class="topbar-actions">
+        <button type="button" id="settings-toggle" title="设置" aria-label="设置" aria-haspopup="dialog" aria-controls="settings-dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 1-3h4l1 3 2 1 3-.5 2 3.5-2 2v2l2 2-2 3.5-3-.5-2 1-1 3h-4l-1-3-2-1-3 .5L2 15l2-2v-2L2 9l2-3.5L7 6Z"/><circle cx="12" cy="12" r="3.5"/></svg>
+        </button>
+        <button type="button" id="language-toggle" title="语言" aria-label="语言" aria-expanded="false" aria-controls="language-menu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.3" ry="9.5"/><path d="M3 9h18M3 15h18"/></svg>
+        </button>
+        <button type="button" id="theme-toggle" title="主题" aria-label="主题" aria-expanded="false" aria-controls="theme-menu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path fill="currentColor" d="M12 2.5a9.5 9.5 0 0 0 0 19Z"/></svg>
+        </button>
+      </div>
+      <div id="language-menu" class="theme-menu" role="group" aria-label="语言" hidden>
+        <span class="theme-menu-title">语言</span>
+        <button type="button" data-language="zh-CN" lang="zh-CN">简体中文</button><button type="button" data-language="en" lang="en">English</button>
+      </div>
       <div id="theme-menu" class="theme-menu" role="group" aria-label="界面主题" hidden>
         <span class="theme-menu-title">界面主题</span>
         <button type="button" data-theme-mode="system" aria-pressed="false">◐ 跟随系统</button>
@@ -161,6 +175,25 @@
   </dialog>
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <div id="item-menu" class="item-menu hidden" role="menu"></div>
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <header><h2 id="settings-title">设置</h2><button type="button" id="settings-close" aria-label="关闭设置" title="关闭设置">×</button></header>
+    <section>
+      <h3>默认应用</h3>
+      <p id="association-hint">从系统文件管理器打开文件，在可用的打开方式中选择 MediaBuds。</p>
+      <button type="button" class="primary-button" id="association-guide" hidden>设置默认应用</button>
+    </section>
+    <section>
+      <h3>语言</h3>
+      <div role="group" aria-label="语言"><button type="button" data-language="zh-CN" lang="zh-CN">简体中文</button><button type="button" data-language="en" lang="en">English</button></div>
+      <h3>主题</h3>
+      <div role="group" aria-label="主题">
+        <button type="button" data-theme-mode="system">跟随系统</button>
+        <button type="button" data-theme-mode="light">浅色</button>
+        <button type="button" data-theme-mode="dark">深色</button>
+      </div>
+    </section>
+  </dialog>
+  <script src="i18n.js"></script>
   <script src="mobile-bridge.js"></script>
   <script src="media-transport.js"></script>
   <script src="video-view.js"></script>

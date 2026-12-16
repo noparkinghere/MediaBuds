@@ -11,7 +11,7 @@ MediaBuds is a local media player and image viewer for Windows, Android, and Har
 3. Search by name or filter by media type. Click an item once to preview it. Double-click it or open a file from the operating system to start in compact mode.
 4. Use the upper-right switch to return to the main window. MediaBuds keeps your playback position or image view when you switch modes.
 
-The layout adapts when you resize the window or rotate your device. Choose system, light, or dark appearance from the theme menu. MediaBuds remembers the choice on that device.
+The layout adapts when you resize the window or rotate your device. The three icons at the top right open **Settings** (gear), **Language** (globe), and **Theme** (half-filled circle). Hover over an icon to see its name. Choose Simplified Chinese or English and select the system, light, or dark theme. Both preferences are saved on the device.
 
 ### Installation and storage
 
@@ -21,13 +21,13 @@ The layout adapts when you resize the window or rotate your device. Choose syste
 | Android | Debug-signed APK | The library keeps a reference to the selected media. |
 | HarmonyOS | HAP requiring signing for the target device | MediaBuds copies the file into private app storage. Allow room for the copy. |
 
-On Windows and Android, removing a library entry leaves the original file in place. If you move a file or revoke access, import it again from an accessible location. On Windows, right-click a file in the file list or a playlist and choose **打开文件所在位置** to select the original in File Explorer, even if you renamed the entry in MediaBuds.
+On Windows and Android, removing a library entry leaves the original file in place. If you move a file or revoke access, import it again from an accessible location. On Windows, right-click a file in the file list or a playlist and choose **Show in File Explorer** to select the original in File Explorer, even if you renamed the entry in MediaBuds.
 
 ### Windows file associations
 
 The installer defaults to the current user on first install. You can change the destination folder or install for all users, which may require administrator privileges.
 
-On first launch, or when you open **默认应用** (Default apps), MediaBuds reads the current Windows associations. Select the extensions you want to change and click **应用更改** (Apply changes). Keep Windows Settings in the foreground while MediaBuds selects the app and checks the result. To remove an association, choose a replacement app in Windows. If a change remains pending, set it manually in Settings and check again.
+On first launch, or when you open **Settings → Set default apps**, MediaBuds reads the current Windows associations. Select the extensions you want to change and click **Apply changes**. Keep Windows Settings in the foreground while MediaBuds selects the app and checks the result. To remove an association, choose a replacement app in Windows. If a change remains pending, set it manually in Settings and check again.
 
 ## Organizing a library
 
@@ -64,11 +64,11 @@ On Windows, drag the video to move the compact window. A single click toggles pl
 
 ### Music and lyrics
 
-The audio view shows the current track, playback state, queue, and upcoming track. Playback stops at the end of the queue. In the Windows compact player, open **歌单 · 歌词** to see the queue and synchronized lyrics. Put a UTF-8 LRC file beside the song with the same base name, for example `song.mp3` and `song.lrc`.
+The audio view shows the current track, playback state, queue, and upcoming track. Playback stops at the end of the queue. In the Windows compact player, open **Queue · Lyrics** to see the queue and synchronized lyrics. Put a UTF-8 LRC file beside the song with the same base name, for example `song.mp3` and `song.lrc`.
 
 ### Saving audio or video at a different speed
 
-Select a speed from 0.5× to 3×. On devices that support capture and encoding, choose **保存倍速文件** to save the entire track as WEBA or the entire video as WebM. Export time depends on the recording length and selected speed.
+Select a speed from 0.5× to 3×. On devices that support capture and encoding, choose **Save at speed** to save the entire track as WEBA or the entire video as WebM. Export time depends on the recording length and selected speed.
 
 ### Photos and slideshows
 
@@ -76,7 +76,7 @@ Choose fit-to-window or original size, zoom with the wheel or a pinch, and drag 
 
 ### Bilibili
 
-Open **在线流媒体** (Online streaming), choose Bilibili, and paste a video or series URL, a BV or AV identifier, or a share link. On HarmonyOS below API 23, use the full playback page URL. Select a part, collection item, or episode when Bilibili provides one.
+Open **Streaming**, choose Bilibili, and paste a video or series URL, a BV or AV identifier, or a share link. On HarmonyOS below API 23, use the full playback page URL. Select a part, collection item, or episode when Bilibili provides one.
 
 Windows users can sign in through the official Bilibili page inside MediaBuds. The app keeps a separate login session. Saving the current episode requires both download permission and a complete MP4 file from Bilibili.
 

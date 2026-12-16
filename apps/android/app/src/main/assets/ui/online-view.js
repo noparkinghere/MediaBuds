@@ -1,4 +1,5 @@
 (() => {
+  const t = window.i18n.text;
   window.createOnlineView = (root, { api, notify, setTitle }) => {
     const player = root.querySelector('#online-player');
     const entries = root.querySelector('#online-entries');
@@ -14,13 +15,20 @@
     let busy = false;
     let canDownload = false;
 
+    document.addEventListener('languagechange', () => {
+      if (!current) return;
+      setTitle(`${i18n.en ? 'Bilibili' : 'B 站'} · ${current.title || current.id}`);
+      if (!account.disabled) account.textContent = login ? t('返回播放') : t('登录 B 站');
+      download.textContent = busy ? t('正在下载…') : t('下载当前视频');
+      status.textContent = list.length > 1 ? `${list.length} ${i18n.en ? 'items' : '项'}` : '';
+    });
     function updateDownload() { download.disabled = busy || login || !canDownload; }
 
     function size() {
       if (!api.bilibiliPlayerBounds || !current) return;
       const { x, y, width, height } = player.getBoundingClientRect();
       const covered = !document.getElementById('dialog-backdrop').classList.contains('hidden') ||
-        document.getElementById('online-services').open;
+        document.getElementById('online-services').open || document.getElementById('settings-dialog').open;
       api.bilibiliPlayerBounds(covered ? null : { x, y, width, height }).catch(() => {});
     }
     if (api.bilibiliPlayerBounds) new ResizeObserver(size).observe(player);
@@ -49,7 +57,7 @@
         return api.bilibiliPlayer(address, false);
       }
       const frame = document.createElement('iframe');
-      frame.title = '哔哩哔哩播放器';
+      frame.title = t('哔哩哔哩播放器');
       frame.sandbox = 'allow-scripts allow-same-origin';
       const origins = 'https://player.bilibili.com https://www.bilibili.com';
       frame.allow = `autoplay ${origins}; fullscreen ${origins}`;
@@ -62,7 +70,7 @@
       if (!api.bilibiliAccount) return;
       const name = await api.bilibiliAccount().catch(() => '');
       if (serial !== revision || login) return;
-      account.textContent = name || '登录 B 站';
+      account.textContent = name || t('登录 B 站');
       account.disabled = Boolean(name);
       signOut.hidden = !name;
     }
@@ -75,10 +83,10 @@
       updateDownload();
       account.hidden = !api.bilibiliAccount;
       account.disabled = false;
-      account.textContent = '登录 B 站';
+      account.textContent = t('登录 B 站');
       signOut.hidden = true;
-      status.textContent = '正在读取分集';
-      setTitle(`B 站 · ${item.title || item.id}`);
+      status.textContent = t('正在读取分集');
+      setTitle(`${i18n.en ? 'Bilibili' : 'B 站'} · ${item.title || item.id}`);
       renderList();
       Promise.resolve(play(address)).catch(error => { if (serial === revision) notify(error.message); });
       refreshAccount(serial);
@@ -97,13 +105,13 @@
         }
         current.id = details.currentId || item.id;
         current.title = list.find(entry => entry.id === current.id && entry.part === item.part)?.title || details.title || item.title;
-        setTitle(`B 站 · ${current.title || current.id}`);
-        status.textContent = list.length > 1 ? `${list.length} 项` : '';
+        setTitle(`${i18n.en ? 'Bilibili' : 'B 站'} · ${current.title || current.id}`);
+        status.textContent = list.length > 1 ? (i18n.en ? `${list.length} ${list.length === 1 ? 'item' : 'items'}` : `${list.length} 项`) : '';
         canDownload = details.download;
         updateDownload();
         renderList();
       } catch (_) {
-        if (serial === revision) status.textContent = '暂时无法获取分集';
+        if (serial === revision) status.textContent = t('暂时无法获取分集');
       }
     }
 
@@ -115,7 +123,7 @@
         return;
       }
       login = true;
-      account.textContent = '返回播放';
+      account.textContent = t('返回播放');
       signOut.hidden = true;
       updateDownload();
       try { await api.bilibiliPlayer(null, true); }
@@ -131,14 +139,14 @@
       if (!current || busy) return;
       busy = true;
       updateDownload();
-      download.textContent = '正在下载…';
+      download.textContent = t('正在下载…');
       try {
-        if (await api.bilibiliDownload(current.id, current.part)) notify('视频已保存');
+        if (await api.bilibiliDownload(current.id, current.part)) notify(t('视频已保存'));
       } catch (error) { notify(error.message); }
       finally {
         busy = false;
         updateDownload();
-        download.textContent = '下载当前视频';
+        download.textContent = t('下载当前视频');
       }
     });
 

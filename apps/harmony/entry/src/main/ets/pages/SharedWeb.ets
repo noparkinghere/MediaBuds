@@ -442,7 +442,7 @@ struct SharedWeb {
       } else if (url.endsWith('/ui/mobile-bridge.js')) {
         response.setResponseData($rawfile('ui/mobile-bridge.js'));
         response.setResponseMimeType('application/javascript');
-      } else if (url.endsWith('/ui/media-transport.js') || url.endsWith('/ui/video-view.js') ||
+      } else if (url.endsWith('/ui/i18n.js') || url.endsWith('/ui/media-transport.js') || url.endsWith('/ui/video-view.js') ||
         url.endsWith('/ui/audio-view.js') || url.endsWith('/ui/image-view.js') || url.endsWith('/ui/bilibili.js') ||
         url.endsWith('/ui/online-view.js') || url.endsWith('/ui/speed-export.js')) {
         response.setResponseData($rawfile('ui/' + url.substring(url.lastIndexOf('/') + 1)));
