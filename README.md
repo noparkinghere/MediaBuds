@@ -1,55 +1,124 @@
 # MediaBuds
 
-MediaBuds 支持本地音频、视频、图片和 B 站在线播放。Windows、Android 和 HarmonyOS 使用同一份 HTML/CSS/JavaScript 界面，系统文件选择、媒体存储和读取由各端原生外壳提供。界面根据宽高比在双栏和抽屉式单栏之间切换，窗口缩放和设备旋转使用相同规则。
+English | [简体中文使用与构建指南](README.zh-CN.md)
 
-## 功能
+MediaBuds is a local media player and image viewer for Windows, Android, and HarmonyOS. You can browse a folder of photos, play an album with synchronized lyrics, or watch a video in a compact window. Your local library works offline. Bilibili playback requires an internet connection.
 
-- 从本机导入音频、视频和图片，或递归导入整个文件夹；按名称搜索、按类型筛选。
-- 在侧栏中创建、保存、删除播放列表；内置收藏列表。播放列表保存在各端本地存储中，重启后仍可使用。
-- 导入文件会加入默认播放列表。导入文件夹会创建新的播放列表，根目录文件排在子目录前，并保留多级目录和空目录。右键或长按列表条目可管理显示名称、导出或移除条目。`.mbplaylist` 文件可重新导入，导入时会匹配媒体库中可访问的文件。
-- 直接启动进入媒体库。列表单击预览，双击或从系统打开文件进入极简模式。右上角可切换「主窗口」和「极简模式」，保留播放进度和图片状态。
-- Windows 图片小窗支持按住鼠标左键在窗口内拖动图片，拖动标题栏移动窗口。「适应窗口」可重新居中。深色背景的透明效果取决于系统设置。
-- Windows 音乐小窗默认显示进度和切歌控件。点击「歌单 · 歌词」展开当前播放队列和同步歌词。歌词读取歌曲目录下同名的 UTF-8 LRC 文件，例如 song.mp3 对应 song.lrc。
-- 极简模式按原比例放大视频并铺满窗口，窗口与视频比例不同时会裁切画面边缘。文件名与透明控件直接叠在画面上，打开视频或移动鼠标后显示 2 秒，暂停时也会自动隐藏。在触屏设备上轻点视频可恢复。切换到主窗口可查看完整画面。
-- Windows 极简窗口可从视频画面拖动。鼠标左键单击画面或按空格切换播放和暂停，双击切换全屏。滚轮每格调整音量 10%，按住 Ctrl 滚轮可围绕鼠标所在位置缩放画面。按 H 或点击全屏旁的 ⓘ 查看快捷键，再按 H 或点击任意位置关闭。
-- 本地视频快捷键包括空格播放或暂停，←／→ 快退或快进 5 秒（支持长按），↑／↓ 调音量 10%，Shift＋←／→ 切换上一集或下一集。F 或 Enter 切换全屏，Esc 退出全屏。<kbd>&lt;</kbd>／<kbd>&gt;</kbd> 调整倍速，数字 0／1／2 分别设为 0.5×／1×／2×，M 切换静音，E 加入收藏。R 恢复默认音量、倍速、缩放和窗口大小，保留当前进度。
-- 音频和视频均支持 0.5× 至 3× 的可选倍速。支持捕获与编码的设备可以通过「保存倍速文件」将整首音频保存为 WEBA、将整段视频保存为 WebM。保存进度取决于原文件时长和所选倍速。
-- 音频显示曲目名称、播放状态、同类队列与下一首，播放队列结束时停止。交互参考 [Amberol](https://apps.gnome.org/Amberol/)。
-- 图片支持适应窗口、原始大小、滚轮或双指缩放、拖拽、旋转、全屏、左右切换和 3/5/8/12 秒幻灯片。交互参考 [Loupe](https://apps.gnome.org/Loupe/) 和 [图片浏览调研](docs/image-viewer-research.md)。
-- 媒体字节按 Range 请求分段读取，支持大文件拖动进度。
-- 点击「在线流媒体」并选择哔哩哔哩，粘贴视频、番剧、BV / AV 号或分享地址。播放器内可选择 B 站提供的分 P、合集和番剧分集。HarmonyOS API 23 以下请粘贴完整播放页地址。
-- Windows 可以在播放器内打开 B 站官方登录页。登录会话独立保存在 MediaBuds 中。在 B 站提供下载权限和完整 MP4 文件时，可以保存当前分集。在线播放与下载受 B 站的视频可用性限制。
-- 本地媒体库可离线使用。Windows 和 Android 媒体库保存原文件引用；鸿蒙将导入文件复制到应用私有目录。移除媒体库项目不会删除 Windows 或 Android 原文件。
-- 顶部主题菜单可选择跟随系统、浅色或深色；选择保存在当前设备上。媒体搜索、筛选、播放列表和导入功能位于侧边栏。
+## Getting started
 
-目前可识别并导入 MP3、M4A、AAC、WAV、FLAC、OGG、Opus、WMA、AIFF、MP4、M4V、MOV、WebM、MKV、AVI、WMV、FLV、MPEG、MPG、3GP。**可导入不等于保证能播放**：实际解码仍依赖 Electron、Android WebView 或鸿蒙 ArkWeb。Windows 已用 H.264/AAC MP4 实际验证；Android 模拟器已验证 WAV 和 MP4。AVI、WMV、FLV 等 PotPlayer 常见格式尚没有跨三端的完整解码能力。详细调研和实现路线见 [格式支持调研](docs/format-support.md)。
+1. Install the package for your platform. See [Building from source](#building-from-source) for the tools and commands to produce each package.
+2. Launch MediaBuds to open the library. Use the sidebar to import individual files or a folder. On narrow screens, open the sidebar drawer to reach the same controls.
+3. Search by name or filter by media type. Click an item once to preview it. Double-click it or open a file from the operating system to start in compact mode.
+4. Use the upper-right switch to return to the main window. MediaBuds keeps your playback position or image view when you switch modes.
 
-图片可导入 JPEG/JPG、PNG、GIF、WebP、BMP、AVIF；实际显示依赖三端 WebView 的解码能力，AVIF 在旧设备上可能失败。图片浏览行为与格式边界见 [图片浏览调研](docs/image-viewer-research.md)。
+The layout adapts when you resize the window or rotate your device. Choose system, light, or dark appearance from the theme menu. MediaBuds remembers the choice on that device.
 
-Windows 媒体读取已支持开放式 Range 请求，修复了一个 62 MB H.264/AAC MP4 文件“无法播放”的问题；Android 改为按需流式读取，避免把大文件整段装进内存。鸿蒙的音视频媒体响应仍是 2 MB 分块方案，大文件和目录导入需要真机验收。
+### Installation and storage
 
-## 开发与构建
+| Platform | Package | What happens when you import a file |
+| --- | --- | --- |
+| Windows x64 | NSIS installer (.exe) | The library references the original file. |
+| Android | Debug-signed APK | The library keeps a reference to the selected media. |
+| HarmonyOS | HAP requiring signing for the target device | MediaBuds copies the file into private app storage. Allow room for the copy. |
 
-需要 Node.js 22+。Windows 需 Electron 构建环境，Android 需 Android SDK 和 JDK 17+，鸿蒙需 DevEco Studio 与对应 SDK。
+On Windows and Android, removing a library entry leaves the original file in place. If you move a file or revoke access, import it again from an accessible location. On Windows, right-click a file in the file list or a playlist and choose **打开文件所在位置** to select the original in File Explorer, even if you renamed the entry in MediaBuds.
+
+### Windows file associations
+
+The installer defaults to the current user on first install. You can change the destination folder or install for all users, which may require administrator privileges.
+
+On first launch, or when you open **默认应用** (Default apps), MediaBuds reads the current Windows associations. Select the extensions you want to change and click **应用更改** (Apply changes). Keep Windows Settings in the foreground while MediaBuds selects the app and checks the result. To remove an association, choose a replacement app in Windows. If a change remains pending, set it manually in Settings and check again.
+
+## Organizing a library
+
+- **Individual files** go into the default playlist. Use Favorites to keep frequently played items together.
+- **Folders** become separate playlists. MediaBuds scans subfolders recursively, lists files at the root first, and preserves nested and empty folders.
+- **Custom playlists** can be created, saved, and deleted in the sidebar. Right-click or long-press an entry to change its display name, export it, or remove it. Playlists persist locally across restarts.
+
+To reuse a playlist, export it as a `.mbplaylist` file. On the destination device, import the media first, then import the playlist. MediaBuds matches entries against accessible files in the library. Keep the original media when transferring a playlist.
+
+## Playback and viewing
+
+### Video
+
+Compact mode fills the window while preserving the video aspect ratio. If the window and video have different proportions, the edges may be cropped. Switch to the main window to see the entire frame. The filename and controls fade after two seconds, even when paused. Move the pointer or tap the video to bring them back.
+
+On Windows, drag the video to move the compact window. A single click toggles playback and a double-click toggles full screen. Scroll to change the volume by ten percentage points per step. Hold Ctrl while scrolling to zoom around the pointer.
+
+#### Local video shortcuts
+
+| Key | Action |
+| --- | --- |
+| Space | Play or pause |
+| ← / → | Seek backward or forward five seconds. Hold to repeat. |
+| ↑ / ↓ | Raise or lower volume by ten percentage points |
+| Shift + ← / → | Play the previous or next item |
+| F or Enter | Toggle full screen |
+| Esc | Leave full screen |
+| <kbd>&lt;</kbd> / <kbd>&gt;</kbd> | Decrease or increase playback speed |
+| 0 / 1 / 2 | Set speed to 0.5×, 1×, or 2× respectively |
+| M | Toggle mute |
+| E | Add to Favorites |
+| R | Reset volume, speed, zoom, and window size while keeping the current position |
+| H | Show or dismiss shortcut help in the Windows compact player |
+
+### Music and lyrics
+
+The audio view shows the current track, playback state, queue, and upcoming track. Playback stops at the end of the queue. In the Windows compact player, open **歌单 · 歌词** to see the queue and synchronized lyrics. Put a UTF-8 LRC file beside the song with the same base name, for example `song.mp3` and `song.lrc`.
+
+### Saving audio or video at a different speed
+
+Select a speed from 0.5× to 3×. On devices that support capture and encoding, choose **保存倍速文件** to save the entire track as WEBA or the entire video as WebM. Export time depends on the recording length and selected speed.
+
+### Photos and slideshows
+
+Choose fit-to-window or original size, zoom with the wheel or a pinch, and drag to pan. You can rotate images, enter full screen, browse adjacent images, or start a slideshow with a 3, 5, 8, or 12 second interval. In the Windows compact viewer, drag the title bar to move the window. Choose fit-to-window to recenter the image.
+
+### Bilibili
+
+Open **在线流媒体** (Online streaming), choose Bilibili, and paste a video or series URL, a BV or AV identifier, or a share link. On HarmonyOS below API 23, use the full playback page URL. Select a part, collection item, or episode when Bilibili provides one.
+
+Windows users can sign in through the official Bilibili page inside MediaBuds. The app keeps a separate login session. Saving the current episode requires both download permission and a complete MP4 file from Bilibili.
+
+## Formats and compatibility
+
+| Media | Recognized formats |
+| --- | --- |
+| Audio | MP3, M4A, AAC, WAV, FLAC, OGG, Opus, WMA, AIFF |
+| Video | MP4, M4V, MOV, WebM, MKV, AVI, WMV, FLV, MPEG, MPG, 3GP |
+| Images | JPEG, JPG, PNG, GIF, WebP, BMP, AVIF |
+
+A file can appear in the library even if its codec is unavailable. Playback depends on Electron, Android WebView, or HarmonyOS ArkWeb. H.264/AAC MP4 has been tested on Windows, and WAV and MP4 have been tested on the Android emulator. AVI, WMV, and FLV playback varies across platforms. Older devices may lack AVIF support.
+
+MediaBuds reads byte ranges so you can seek in large files. Windows supports open-ended ranges and Android streams data on demand. HarmonyOS uses 2 MB chunks for audio and video. Large files and directory imports still need testing on physical HarmonyOS devices.
+
+See the Chinese research notes on [media formats](docs/format-support.md) and [image viewing](docs/image-viewer-research.md). The audio and image interfaces draw on [Amberol](https://apps.gnome.org/Amberol/) and [Loupe](https://apps.gnome.org/Loupe/).
+
+## Building from source
+
+Use Node.js 22 or later and npm. Run the following commands in PowerShell from the repository root. The desktop development app runs through Electron.
 
 ```powershell
 npm install
 npm run sync:ui
 npm test
 npm start
-npm run dist:win
-npm run build:android
-npm run build:harmony
 ```
 
-`npm run build:all` 顺序执行共享检查和三端构建。产物位于 `release/Windows/`、`release/Android/`、`release/HarmonyOS/`。Android 构建生成调试签名 APK；鸿蒙构建生成未签名 HAP，需要按目标设备要求签名后安装。
+The test command runs the core and Electron tests and checks that the platform copies of the shared UI are current. Run `npm run smoke` for the Electron smoke tests.
 
-Windows 安装向导可选择「仅为当前用户安装」或「为所有用户安装」，并可更改安装目录。首次安装默认选中当前用户。选择所有用户时，Windows 会在需要时请求管理员权限。
+| Target | Additional tools | Build command | Output directory |
+| --- | --- | --- | --- |
+| Windows x64 | Windows with an Electron build environment | `npm run dist:win` | `release/Windows/` |
+| Android | Android SDK and JDK 17 or later | `npm run build:android` | `release/Android/` |
+| HarmonyOS | DevEco Studio, its SDK, and Java on the PATH | `npm run build:harmony` | `release/HarmonyOS/` |
 
-Windows 安装版首次启动或点击媒体库的「默认应用」时，会读取当前系统关联。只处理这次改动的格式。核对后点击「应用更改」，保持系统设置在前台，程序会通过 Windows 界面自动为新增格式选择 MediaBuds，然后复查实际结果。取消勾选时请在系统中指定替代应用。系统界面语言、版本或焦点变化可能中断自动选择，未完成的格式会保留在待处理列表中，可手动设置后重新检查。旧清单不会自动重放。
+Set `JAVA_HOME`, `ANDROID_HOME`, `DEVECO_HOME`, and `DEVECO_SDK_HOME` as needed for your installation. If HarmonyOS packaging fails with `spawn java ENOENT`, add the JDK bin directory to your PATH and verify that `java -version` works in the same terminal. If a running Hvigor daemon still uses the old environment, retry the Hvigor command with `--no-daemon`. With all toolchains installed, run `npm run build:all` to test and build each platform in sequence. Sign the unsigned HarmonyOS HAP for your device before installing it.
 
-`packages/ui/src/` 是共享界面源码。媒体库和视图路由位于 `app.js`，`video-view.js`、`audio-view.js` 和 `image-view.js` 分别管理三种媒体的视图生命周期，音视频复用 `media-transport.js` 的播放控件。修改后运行 `npm run sync:ui` 同步三端资源。
+### Source layout
 
-`packages/core/` 保存共用的媒体类型与 Range 规则。`apps/electron/`、`apps/android/`、`apps/harmony/` 是原生外壳。
+- [Shared interface](packages/ui/src/) contains the HTML, CSS, and JavaScript used by all three platforms. Start with `app.js` for the library and routing. The three view modules (`video-view.js`, `audio-view.js`, and `image-view.js`) manage their respective viewers. Audio and video share `media-transport.js`.
+- [Core](packages/core/) defines media types and byte-range handling.
+- The [Windows](apps/electron/), [Android](apps/android/), and [HarmonyOS](apps/harmony/) shells handle native file selection, storage, and reading.
 
-`assets/app_icon.png` 是唯一的应用图标原图。修改原图后运行 `python scripts/generate-app-icon.py` 生成各端图标和界面图标，再运行 `npm run sync:ui` 同步界面资源。
+Edit the shared UI in `packages/ui/src/`, then run `npm run sync:ui` and `npm test`. To update the app icon, edit [the source PNG](assets/app_icon.png), run `python scripts/generate-app-icon.py`, and sync the UI again.
