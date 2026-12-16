@@ -2,17 +2,17 @@
   const t = window.i18n.text;
   const $ = (id) => document.getElementById(id);
   const api = window.mediaBuds;
+  const themes = window.createThemes();
   const themeKey = 'mediabuds-theme';
   const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
   let themeMode = 'system';
   try {
     const saved = localStorage.getItem(themeKey);
-    if (['system', 'light', 'dark'].includes(saved)) themeMode = saved;
+    if (themes.has(saved)) themeMode = saved;
   } catch (_) { /* The current session still supports theme changes. */ }
   function applyTheme() {
     const resolved = themeMode === 'system' ? (systemTheme.matches ? 'dark' : 'light') : themeMode;
-    document.documentElement.dataset.theme = resolved;
-    document.querySelector('meta[name="theme-color"]').content = resolved === 'dark' ? '#123b3a' : '#0a756b';
+    themes.apply(resolved);
     document.querySelectorAll('[data-theme-mode]').forEach((button) => {
       button.setAttribute('aria-pressed', String(button.dataset.themeMode === themeMode));
     });
@@ -871,19 +871,13 @@
     for (const button of document.querySelectorAll('[data-language]')) {
       button.setAttribute('aria-pressed', String(button.dataset.language === document.documentElement.lang));
     }
-    if (!$('association-guide').hidden) {
-      $('association-hint').textContent = t('选择用 MediaBuds 打开的视频、音频和图片格式。');
-    }
   }
   updatePreferences();
-  $('settings-toggle').addEventListener('click', () => {
+  window.setupPreferences(api, () => {
     closeThemeMenu();
     showLanguages(false);
-    settings.showModal();
     views.online.size();
   });
-  $('settings-close').addEventListener('click', () => settings.close());
-  settings.addEventListener('close', () => views.online.size());
   languageToggle.addEventListener('click', () => {
     closeThemeMenu();
     showLanguages(languageMenu.hidden);
@@ -959,12 +953,6 @@
 
   $('close-current').addEventListener('click', closeCurrent);
   $('back-to-library').addEventListener('click', closeCurrent);
-  if (typeof api.associationGuideAvailable === 'function') {
-    const button = $('association-guide');
-    api.associationGuideAvailable().then((available) => { button.hidden = !available; updatePreferences(); })
-      .catch((error) => notify(error.message));
-    button.addEventListener('click', () => api.openAssociationGuide().catch((error) => notify(error.message)));
-  }
   if (typeof api.windowAction === 'function') {
     const windowControls = $('window-controls');
     windowControls.classList.remove('hidden');
@@ -1022,6 +1010,7 @@
       await ready;
       const added = await api.takePendingOpen();
       if (!added.length) return;
+      if (settings.open) settings.close();
       await refresh();
       addToDefault(added);
       await savePlaylists();

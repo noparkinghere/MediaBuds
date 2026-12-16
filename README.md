@@ -11,7 +11,7 @@ MediaBuds is a local media player and image viewer for Windows, Android, and Har
 3. Search by name or filter by media type. Click an item once to preview it. Double-click it or open a file from the operating system to start in compact mode.
 4. Use the upper-right switch to return to the main window. MediaBuds keeps your playback position or image view when you switch modes.
 
-The layout adapts when you resize the window or rotate your device. The three icons at the top right open **Settings** (gear), **Language** (globe), and **Theme** (half-filled circle). Hover over an icon to see its name. Choose Simplified Chinese or English and select the system, light, or dark theme. Both preferences are saved on the device.
+The layout adapts when you resize the window or rotate your device. The three icons at the top right open **Settings** (gear), **Language** (globe), and **Theme** (half-filled circle). Hover over an icon to see its name. Choose Simplified Chinese or English in **Settings → General**. In **Appearance**, follow the system or preview 14 palettes, including the original Mint Dawn and Pine Night. Compact players keep neutral backgrounds and use theme colors for hover and selection. Both preferences are saved on the device.
 
 ### Installation and storage
 
@@ -27,7 +27,7 @@ On Windows and Android, removing a library entry leaves the original file in pla
 
 The installer defaults to the current user on first install. You can change the destination folder or install for all users, which may require administrator privileges.
 
-On first launch, or when you open **Settings → Set default apps**, MediaBuds reads the current Windows associations. Select the extensions you want to change and click **Apply changes**. Keep Windows Settings in the foreground while MediaBuds selects the app and checks the result. To remove an association, choose a replacement app in Windows. If a change remains pending, set it manually in Settings and check again.
+On first launch, or when you open **Settings → Default apps**, MediaBuds reads the current Windows associations. Select the extensions you want to change and click **Apply changes**. Keep Windows Settings in the foreground while MediaBuds selects the app and checks the result. To remove an association, choose a replacement app in Windows. If a change remains pending, set it manually in Settings and check again.
 
 ## Organizing a library
 

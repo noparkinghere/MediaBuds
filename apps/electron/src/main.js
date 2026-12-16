@@ -39,7 +39,6 @@ else {
   app.on('second-instance', (_event, commandLine) => {
     const sources = mediaPathsFromArgs(commandLine.slice(1));
     for (const source of sources) pendingOpenPaths.add(source);
-    if (sources.length) associationGuide?.close();
     if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.show();
@@ -112,7 +111,7 @@ function createWindow() {
         const settings = document.querySelector('#settings-dialog');
         if (!settings.open || document.documentElement.lang !== 'en' || localStorage.getItem('mediabuds-language') !== 'en' ||
             document.querySelector('#settings-title').textContent !== 'Settings' ||
-            document.querySelector('#association-guide').textContent !== 'Set default apps' ||
+            document.querySelector('[data-page=defaults]').textContent.trim() !== 'Default apps' || settings.offsetWidth !== innerWidth || settings.offsetHeight !== innerHeight ||
             document.querySelector('#welcome-import').textContent !== 'Choose files')
           throw new Error('English settings failed');
         settings.querySelector('[data-language="zh-CN"]').click();
@@ -312,44 +311,42 @@ function createWindow() {
       })()`);
       if (!mobileSelection.previewOpen || !mobileSelection.playbackClosed)
         throw new Error(`竖屏列表单击预览或双击播放异常：${JSON.stringify(mobileSelection)}`);
-      const guide = associationGuide.open(window);
-      if (guide.webContents.isLoadingMainFrame()) {
-        await new Promise((resolve) => guide.webContents.once('did-finish-load', resolve));
-      }
-      const guideResult = await guide.webContents.executeJavaScript(`(async () => {
-        for (let attempt = 0; !document.querySelector('#formats input') && attempt < 30; attempt++)
-          await new Promise(resolve => setTimeout(resolve, 50));
-        const counts = [];
-        const checkboxes = () => [...document.querySelectorAll('#formats input')];
-        counts.push(checkboxes().length);
-        if (!checkboxes()[0].checked || checkboxes().slice(1).some(input => input.checked))
-          throw new Error('应按系统实际关联初始化');
-        document.querySelector('#next').click();
-        counts.push(checkboxes().length);
-        document.querySelector('#select-all').click();
-        document.querySelector('#back').click();
-        if (!checkboxes()[0].checked) throw new Error('引导返回上一步丢失选择');
-        document.querySelector('#next').click();
-        if (!checkboxes().every(input => input.checked)) throw new Error('引导全选未保存');
-        document.querySelector('#next').click();
-        counts.push(checkboxes().length);
-        checkboxes()[0].click();
-        for (let i = 0; i < 40 && document.querySelector('#next').disabled; i++)
-          await new Promise(resolve => setTimeout(resolve, 50));
-        return { counts, review: document.querySelector('#selected-formats').textContent };
+      const counts = await window.webContents.executeJavaScript(`(async () => {
+        const find = selector => document.querySelector(selector);
+        const wait = async ready => {
+          for (let i = 0; i < 80; i++) {
+            if (ready()) return;
+            await new Promise(resolve => setTimeout(resolve, 50));
+          }
+          throw new Error('Settings timeout');
+        };
+        find('#settings-toggle').click();
+        find('[data-page=appearance]').click();
+        const themes = document.querySelectorAll('#theme-grid button');
+        if (themes.length !== 15) throw new Error('Missing themes');
+        for (const button of themes) {
+          button.click();
+          if (button.getAttribute('aria-pressed') !== 'true' || find('#settings-dialog').scrollWidth > innerWidth)
+            throw new Error('Theme selection or layout failed');
+        }
+        find('#theme-grid [data-theme-mode=system]').click();
+        find('[data-page=defaults]').click();
+        await wait(() => find('#format-groups input'));
+        if (!find('[value=mp4]').checked) throw new Error('Missing Windows default');
+        find('[data-select=audio]').click();
+        find('[value=jpg]').click();
+        find('[data-page=general]').click();
+        find('[data-page=defaults]').click();
+        const review = find('#pending-formats').textContent;
+        if (review.includes('.mp4') || !review.includes('.jpg') || !review.includes('.mp3'))
+          throw new Error('Incorrect pending changes');
+        find('#apply-defaults').click();
+        await wait(() => find('#apply-defaults').disabled && !find('#pending-formats').textContent);
+        find('#settings-close').click();
+        return [...document.querySelectorAll('#format-groups fieldset')].map(group => group.querySelectorAll('input').length);
       })()`);
-      const expectedCounts = Object.values(mediaExtensions).map((extensions) => extensions.length).join();
-      if (guideResult.counts.join() !== expectedCounts || guideResult.review.includes('.mp4') ||
-          !guideResult.review.includes('.mp3') || !guideResult.review.includes('.jpg')) throw new Error('引导格式或汇总错误');
-      const closed = new Promise((resolve) => guide.once('closed', resolve));
-      await guide.webContents.executeJavaScript('document.querySelector("#next").click()');
-      await guide.webContents.executeJavaScript(`(async () => {
-        for (let i = 0; i < 40 && document.querySelector('#skip').textContent !== '关闭'; i++)
-          await new Promise(resolve => setTimeout(resolve, 50));
-        if (document.querySelector('#next').textContent !== '完成') throw new Error('关联仍待处理');
-        document.querySelector('#next').click();
-      })()`);
-      await closed;
+      if (counts.join() !== Object.values(mediaExtensions).map(items => items.length).join() || BrowserWindow.getAllWindows().length !== 1)
+        throw new Error('Expected all format groups inside the main window');
       const preferences = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'association-guide.json'), 'utf8'));
       if (associationGuide.needsWelcome() || preferences.extensions.length !== mediaExtensions.audio.length + 2)
         throw new Error('引导完成状态未保存');
@@ -462,10 +459,13 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
       request.end();
     });
   });
-  handle('associationGuideAvailable', () => associationGuide.available);
-  ipcMain.handle('mediabuds:openAssociationGuide', (event) => {
-    if (event.sender === mainWindow?.webContents) associationGuide.open(mainWindow);
-  });
+  handle('associationInfo', () => ({
+    available: associationGuide.available,
+    welcome: !uiSmoke && !basicSmoke && !externalOpenSmoke && !pendingOpenPaths.size && associationGuide.needsWelcome()
+  }));
+  handle('loadDefaults', () => associationGuide.load());
+  handle('applyDefaults', extensions => associationGuide.apply(mainWindow, extensions));
+  handle('finishDefaults', () => associationGuide.finish());
   let savedWindow;
   let compactMode;
   const compactSizes = { image: [860, 580], audio: [520, 158], expanded: [520, 510] };
@@ -607,8 +607,6 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
     return JSON.parse(fs.readFileSync(result.filePaths[0], 'utf8'));
   });
   createWindow();
-  if (!uiSmoke && !basicSmoke && !externalOpenSmoke && !pendingOpenPaths.size && associationGuide.needsWelcome())
-    associationGuide.open(mainWindow);
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });

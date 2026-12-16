@@ -10,8 +10,10 @@ contextBridge.exposeInMainWorld('mediaBuds', {
     windowAction: (action) => call('windowAction', action),
     videoWindowDrag: (phase, x, y) => ipcRenderer.send('mediabuds:videoWindowDrag', phase, x, y)
   }),
-  associationGuideAvailable: () => call('associationGuideAvailable'),
-  openAssociationGuide: () => call('openAssociationGuide'),
+  associationInfo: () => call('associationInfo'),
+  loadDefaults: () => call('loadDefaults'),
+  applyDefaults: extensions => call('applyDefaults', extensions),
+  finishDefaults: () => call('finishDefaults'),
   resolveBilibiliShortLink: (code) => call('resolveBilibiliShortLink', code),
   bilibiliDetails: (id) => call('bilibiliDetails', id),
   bilibiliPlayer: (url, login) => call('bilibiliPlayer', url, login),

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { mediaExtensions } = require('@mediabuds/core');
@@ -19,7 +19,7 @@ function installScope() {
 function createAssociationGuide({ smoke = false } = {}) {
   const scope = smoke ? 'CurrentUser' : process.platform === 'win32' && app.isPackaged ? installScope() : null;
   const preferencesPath = path.join(app.getPath('userData'), 'association-guide.json');
-  let guide;
+  let applying = false;
   let initial;
   let simulated = ['mp4'];
   const readDefaults = () => smoke ? simulated : windowsDefaults(process.execPath);
@@ -34,46 +34,22 @@ function createAssociationGuide({ smoke = false } = {}) {
     return null;
   }
 
-  function open(parent) {
-    if (!scope) return null;
-    if (guide && !guide.isDestroyed()) {
-      guide.focus();
-      return guide;
-    }
-    guide = new BrowserWindow({
-      parent, modal: true, show: false, title: 'MediaBuds · 默认打开方式',
-      width: 720, height: 610, minWidth: 410, minHeight: 480,
-      autoHideMenuBar: true, backgroundColor: '#101c20',
-      icon: path.join(__dirname, '..', 'assets', 'app.png'),
-      webPreferences: {
-        preload: path.join(__dirname, 'association-preload.js'),
-        contextIsolation: true, nodeIntegration: false, sandbox: true
-      }
-    });
-    guide.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    guide.webContents.on('will-navigate', (event) => event.preventDefault());
-    guide.once('ready-to-show', () => { if (!smoke) guide.show(); });
-    guide.once('closed', () => { guide = null; });
-    guide.loadFile(path.join(__dirname, 'onboarding', 'index.html')).catch((error) => {
-      console.error('Unable to load association guide', error);
-      guide?.destroy();
-    });
-    return guide;
+  function available() {
+    if (!scope || applying) throw new Error('Default apps unavailable');
   }
-
-  function handle(method, operation) {
-    ipcMain.handle(`mediabuds:guide-${method}`, async (event, ...args) => {
-      if (!guide || event.sender !== guide.webContents) throw new Error('Invalid association guide request');
-      return operation(...args);
-    });
-  }
-  handle('load', async () => {
+  async function load() {
+    available();
     initial = await readDefaults();
     return { formats: mediaExtensions, selected: initial };
-  });
-  handle('defaults', readDefaults);
-  handle('settings', async (extensions) => {
-    const owner = guide;
+  }
+  async function apply(owner, extensions) {
+    available();
+    if (!initial) throw new Error('Read defaults first');
+    applying = true;
+    try { return await applyChanges(owner, extensions); }
+    finally { applying = false; }
+  }
+  async function applyChanges(owner, extensions) {
     validate(extensions);
     const current = await readDefaults();
     const { add, remove } = changes(initial, extensions, current);
@@ -105,7 +81,7 @@ function createAssociationGuide({ smoke = false } = {}) {
       if (!remove.length) owner.focus();
     }
     return result;
-  });
+  }
   function validate(extensions) {
     if (!Array.isArray(extensions) || extensions.length > formats.size || extensions.some((extension) => !formats.has(extension)))
       throw new Error('文件格式选择无效');
@@ -116,16 +92,11 @@ function createAssociationGuide({ smoke = false } = {}) {
     fs.writeFileSync(temporary, JSON.stringify({ extensions: [...new Set(extensions)] }), 'utf8');
     fs.renameSync(temporary, preferencesPath);
   }
-  handle('finish', (extensions) => {
-    save(extensions);
-    guide.close();
-  });
-
   return {
     available: Boolean(scope),
     needsWelcome: () => Boolean(scope) && readPreferences() === null,
-    open,
-    close: () => guide?.close()
+    load, apply,
+    finish() { if (scope && initial) save(initial); }
   };
 }
 
