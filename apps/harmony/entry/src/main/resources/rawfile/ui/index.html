@@ -180,8 +180,10 @@
     </header>
     <nav aria-label="设置">
       <button data-page="general">常规</button>
+      <button data-page="playback">视频播放</button>
       <button data-page="defaults">默认应用</button>
       <button data-page="appearance">主题与外观</button>
+      <button data-page="backup">配置迁移</button>
     </nav>
     <div class="settings-content">
       <section id="general" hidden>
@@ -195,16 +197,56 @@
           </div>
         </div>
       </section>
+      <section id="playback" hidden>
+        <h2>视频播放</h2>
+        <div class="preference-card">
+          <label for="video-rate">默认播放速度</label>
+          <select id="video-rate"></select>
+          <label class="remember-option"><input type="checkbox" id="remember-rate"><span>记住上次的视频倍速</span></label>
+          <p>开启后，播放器中调整的倍速将用于之后打开的本地视频。关闭后，新视频使用上方设置的速度。不影响音频和在线流媒体。</p>
+        </div>
+      </section>
+      <section id="backup" hidden>
+        <h2>配置迁移</h2>
+        <p>备份主题、语言、视频倍速和默认应用选择。媒体库、播放列表和登录信息不包含在内。</p>
+        <div class="preference-card">
+          <label for="backup-method">加密方式</label>
+          <select id="backup-method"><option value="password">密码</option><option value="key">密钥</option></select>
+          <label id="secret-label" for="backup-secret">备份密码（12 至 256 个字符）</label>
+          <input id="backup-secret" type="password" maxlength="256" autocomplete="off" spellcheck="false">
+          <div class="format-actions">
+            <button id="generate-key" hidden>生成密钥</button>
+            <button id="show-secret">显示</button>
+          </div>
+          <p>请单独保存密码或密钥。导入时需要相同的加密方式和凭据，遗失后无法恢复。</p>
+          <div class="format-actions">
+            <button id="export-config" class="primary-button">导出配置</button>
+            <button id="import-config">导入配置</button>
+          </div>
+          <p role="status" id="config-status"></p>
+        </div>
+        <div id="config-preview" class="preference-card" hidden>
+          <h3>确认恢复配置</h3>
+          <p id="config-summary"></p>
+          <p>恢复将覆盖当前偏好。Windows 文件关联需在默认应用中确认后才生效。</p>
+          <div class="format-actions">
+            <button id="restore-config" class="primary-button">恢复配置</button>
+            <button id="cancel-config">取消</button>
+          </div>
+        </div>
+      </section>
       <section id="defaults" hidden>
         <h2>默认应用</h2>
         <p id="association-hint">从系统文件管理器打开文件，在可用的打开方式中选择 MediaBuds。</p>
         <div id="association-editor" hidden>
           <p>勾选要用 MediaBuds 打开的格式。取消勾选后，请在 Windows 设置中选择替代应用。</p>
+          <p id="imported-defaults" hidden>已载入备份中的格式选择，请核对后应用。</p>
           <div id="format-groups"></div>
           <div class="format-review">
             <strong id="default-status" role="status"></strong>
             <p id="pending-formats"></p>
             <div class="format-actions">
+              <button id="discard-defaults" hidden>放弃导入的选择</button>
               <button id="check-defaults">重新检查</button>
               <button id="apply-defaults" class="primary-button" disabled>应用更改</button>
             </div>
@@ -219,6 +261,8 @@
     </div>
   </dialog>
   <script src="i18n.js"></script>
+  <script src="portable.js"></script>
+  <script src="preferences.js"></script>
   <script src="settings.js"></script>
   <script src="mobile-bridge.js"></script>
   <script src="media-transport.js"></script>

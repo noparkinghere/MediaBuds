@@ -97,7 +97,8 @@ function createWindow() {
         const services = document.querySelector('#online-services');
         if (online.textContent !== '在线流媒体' || !services.open) throw new Error('流媒体平台选择未打开');
         services.querySelector('[value="bilibili"]').click();
-        await pause();
+        for (let i = 0; i < 25 && document.querySelector('#dialog-backdrop').classList.contains('hidden'); i++)
+          await pause();
         const onlineInput = document.querySelector('#dialog-input');
         if (onlineInput.inputMode !== 'url' || document.querySelector('#dialog-backdrop').classList.contains('hidden'))
           throw new Error('选择 B 站后未打开链接输入框');
@@ -118,6 +119,8 @@ function createWindow() {
         document.querySelector('#settings-close').click();
         if (settings.open || tools[0].title !== '设置' || document.querySelector('#settings-title').textContent !== '设置')
           throw new Error('Chinese settings failed');
+        if (document.documentElement.dataset.theme !== 'sky' || document.querySelector('[data-theme-mode=system]'))
+          throw new Error('Expected Sky Blue on a fresh installation');
         const themeButton = document.querySelector('#theme-toggle');
         themeButton.click();
         if (themeButton.getAttribute('aria-expanded') !== 'true') throw new Error('主题菜单未打开');
@@ -131,9 +134,9 @@ function createWindow() {
             getComputedStyle(document.querySelector('.library-pane')).backgroundColor === lightSidebar)
           throw new Error('深色主题未生效');
         themeButton.click();
-        document.querySelector('[data-theme-mode="system"]').click();
-        if (document.documentElement.dataset.theme !== (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'))
-          throw new Error('跟随系统主题未生效');
+        document.querySelector('[data-theme-mode="sky"]').click();
+        if (document.documentElement.dataset.theme !== 'sky')
+          throw new Error('晴空蓝主题未生效');
         const pane = document.querySelector('.library-pane').getBoundingClientRect();
         const tree = document.querySelector('#library-tree-content').getBoundingClientRect();
         const imports = document.querySelector('.import-actions').getBoundingClientRect();
@@ -323,13 +326,41 @@ function createWindow() {
         find('#settings-toggle').click();
         find('[data-page=appearance]').click();
         const themes = document.querySelectorAll('#theme-grid button');
-        if (themes.length !== 15) throw new Error('Missing themes');
+        if (themes.length !== 14) throw new Error('Missing themes');
         for (const button of themes) {
           button.click();
           if (button.getAttribute('aria-pressed') !== 'true' || find('#settings-dialog').scrollWidth > innerWidth)
             throw new Error('Theme selection or layout failed');
         }
-        find('#theme-grid [data-theme-mode=system]').click();
+        find('#theme-grid [data-theme-mode=sky]').click();
+        find('[data-page=playback]').click();
+        const rate = find('#video-rate');
+        rate.value = '1.5';
+        rate.dispatchEvent(new Event('change'));
+        find('#remember-rate').click();
+        const speed = find('#video-view [data-input=speed]');
+        speed.value = '2';
+        speed.dispatchEvent(new Event('change'));
+        if (rate.value !== '2' || find('#audio').playbackRate !== 1 || find('#video').playbackRate !== 2)
+          throw new Error('Video rate should only affect local video');
+        find('[data-page=backup]').click();
+        find('#backup-method').value = 'key';
+        find('#backup-method').dispatchEvent(new Event('change'));
+        find('#generate-key').click();
+        find('#export-config').click();
+        await wait(() => !find('#export-config').disabled);
+        find('#theme-grid [data-theme-mode=rose]').click();
+        find('#remember-rate').click();
+        rate.value = '1';
+        rate.dispatchEvent(new Event('change'));
+        find('#import-config').click();
+        await wait(() => !find('#config-preview').hidden);
+        if (rate.value !== '1' || document.documentElement.dataset.theme !== 'rose')
+          throw new Error('Import applied before confirmation');
+        find('#restore-config').click();
+        if (rate.value !== '2' || !find('#remember-rate').checked || document.documentElement.dataset.theme !== 'sky' ||
+            JSON.parse(localStorage.getItem('mediabuds-video')).rate !== 2)
+          throw new Error('Failed to restore portable preferences');
         find('[data-page=defaults]').click();
         await wait(() => find('#format-groups input'));
         if (!find('[value=mp4]').checked) throw new Error('Missing Windows default');
@@ -586,6 +617,30 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
   handle('mediaUrl', (id) => {
     if (!store.pathFor(id)) throw new Error('文件不存在');
     return `mediabuds://media/${encodeURIComponent(id)}`;
+  });
+  handle('exportConfig', async envelope => {
+    const text = JSON.stringify(envelope) + '\n';
+    if (envelope?.format !== 'mediabuds.encrypted-preferences' || Buffer.byteLength(text) > 98304)
+      throw new Error('Invalid backup');
+    const result = uiSmoke ? { filePath: path.join(smokeDataDir, 'MediaBuds-preferences.json') }
+      : await dialog.showSaveDialog(mainWindow, {
+      defaultPath: 'MediaBuds-preferences.json', filters: [{ name: 'MediaBuds JSON', extensions: ['json'] }]
+    });
+    if (result.canceled || !result.filePath) return false;
+    await fs.promises.writeFile(result.filePath, text, 'utf8');
+    return true;
+  });
+  handle('importConfig', async () => {
+    const result = uiSmoke ? { filePaths: [path.join(smokeDataDir, 'MediaBuds-preferences.json')] }
+      : await dialog.showOpenDialog(mainWindow, {
+      properties: ['openFile'], filters: [{ name: 'MediaBuds JSON', extensions: ['json'] }]
+    });
+    if (result.canceled || !result.filePaths.length) return null;
+    const file = result.filePaths[0];
+    if ((await fs.promises.stat(file)).size > 98304) throw new Error('Backup too large');
+    const bytes = await fs.promises.readFile(file);
+    if (bytes.length > 98304) throw new Error('Backup too large');
+    return JSON.parse(bytes.toString('utf8'));
   });
   handle('exportPlaylistFile', async (value, language) => {
     if (!value || value.format !== 'MediaBudsPlaylist' || value.version !== 1 || !Array.isArray(value.items) || value.items.length > 10000) throw new Error('播放列表数据无效');

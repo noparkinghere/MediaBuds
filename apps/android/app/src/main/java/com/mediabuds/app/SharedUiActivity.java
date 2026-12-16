@@ -52,6 +52,7 @@ public final class SharedUiActivity extends Activity {
     private JSONArray items;
     private JSONArray playlists;
     private int pendingImportId;
+    private boolean pendingConfig;
     private int pendingPlaylistId;
     private String pendingPlaylistPayload;
     private Uri pendingExternalUri;
@@ -329,20 +330,26 @@ public final class SharedUiActivity extends Activity {
                             startActivityForResult(intent, EXPORT_SPEED);
                             break;
                         }
+                        case "exportConfig":
                         case "exportPlaylistFile": {
+                            boolean config = "exportConfig".equals(request.getString("method"));
                             JSONObject value = args.getJSONObject(0);
-                            if (!"MediaBudsPlaylist".equals(value.optString("format")) || value.optInt("version") != 1 || value.toString().length() > 4 * 1024 * 1024) throw new IllegalArgumentException("播放列表数据无效");
+                            if (config) {
+                                if (!"mediabuds.encrypted-preferences".equals(value.optString("format")) || value.toString().length() > 98304) throw new IllegalArgumentException("Invalid backup");
+                            } else if (!"MediaBudsPlaylist".equals(value.optString("format")) || value.optInt("version") != 1 || value.toString().length() > 4 * 1024 * 1024) throw new IllegalArgumentException("播放列表数据无效");
                             pendingPlaylistId = id;
                             pendingPlaylistPayload = value.toString();
                             String name = value.optString("name", "播放列表").replaceAll("[\\\\/:*?\"<>|]", "_");
                             Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
                             intent.addCategory(Intent.CATEGORY_OPENABLE);
                             intent.setType("application/json");
-                            intent.putExtra(Intent.EXTRA_TITLE, name + ".mbplaylist");
+                            intent.putExtra(Intent.EXTRA_TITLE, config ? "MediaBuds-preferences.json" : name + ".mbplaylist");
                             startActivityForResult(intent, EXPORT_PLAYLIST);
                             break;
                         }
+                        case "importConfig":
                         case "importPlaylistFile": {
+                            pendingConfig = "importConfig".equals(request.getString("method"));
                             pendingPlaylistId = id;
                             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                             intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -437,7 +444,7 @@ public final class SharedUiActivity extends Activity {
                         byte[] chunk = new byte[8192];
                         int count;
                         while ((count = input.read(chunk)) >= 0) {
-                            if (output.size() + count > 4 * 1024 * 1024) throw new IllegalArgumentException("播放列表文件过大");
+                            if (output.size() + count > (pendingConfig ? 98304 : 4 * 1024 * 1024)) throw new IllegalArgumentException("播放列表文件过大");
                             output.write(chunk, 0, count);
                         }
                         reply(pendingPlaylistId, new JSONObject(output.toString("UTF-8")), null);

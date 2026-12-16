@@ -252,7 +252,7 @@ html[lang="en"] .playlist-toggle { flex-direction: column; align-items: flex-sta
   body.custom-window .topbar-brand strong { display: none; }
 }
 
-/* Main window palettes. Keep system/light/dark on the original colors. */
+/* Main window palettes. Keep light/dark on the original colors. */
 :root:where([data-theme]:not([data-theme="light"],[data-theme="dark"])) {
   --header: var(--band); --accent: var(--action); --accent-hover: color-mix(in srgb, var(--action) 85%, black);
   --page: color-mix(in srgb, var(--seed) 7%, white);
@@ -336,7 +336,6 @@ html[lang="en"] .playlist-toggle { flex-direction: column; align-items: flex-sta
   content: ''; position: absolute; top: 54%; left: 53%; width: 25%; height: 13%;
   background: var(--sample); border-radius: 6px;
 }
-#theme-grid [data-theme-mode="system"] .theme-sample { background: linear-gradient(115deg,#daf2eb 50%,#123b3a 50%); }
 #theme-grid :is([data-theme-mode="dark"],[data-theme-mode="slate"]) .theme-sample {
   background: linear-gradient(var(--band) 0 23%, transparent 23%),linear-gradient(90deg,#ffffff0c 30%,#0003 30%),var(--band);
 }
@@ -364,4 +363,19 @@ html[lang="en"] .playlist-toggle { flex-direction: column; align-items: flex-sta
   .preference-card { padding: 13px; }
   #theme-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; }
   body.custom-window #theme-menu { right: 8px; }
+}
+
+.settings-content :is(select, input[type="password"], input[type="text"]) {
+  display: block; width: 100%; min-height: 42px; padding: 8px 12px; margin: 9px 0 16px;
+  font: inherit; background: var(--input); color: var(--text); border: 1px solid var(--border); border-radius: 9px;
+}
+.settings-content :is(select, input):focus-visible { outline: 2px solid var(--accent); }
+.remember-option { display: flex; align-items: center; gap: 9px; cursor: pointer; }
+.remember-option input { margin: 0; width: 17px; height: 17px; accent-color: var(--accent); }
+#config-status:empty, #settings-dialog [hidden] { display: none; }
+#settings-dialog #config-status { color: var(--accent); margin-top: 16px; }
+#backup .preference-card, #playback .preference-card { max-width: 650px; }
+@media (max-width: 650px) {
+  #settings-dialog nav { flex-wrap: wrap; }
+  #settings-dialog nav button { width: auto; flex: 1 0 30%; margin: 0; padding: 8px 2px; }
 }

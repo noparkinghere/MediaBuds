@@ -315,12 +315,16 @@ struct SharedWeb {
         try { return String(String(request.args[1]) === 'true' && await current.save(getContext(this))); }
         finally { current.discard(); this.speedOutput = null; }
       }
+      case 'exportConfig':
       case 'exportPlaylistFile': {
+        const config = request.method === 'exportConfig';
         const value = request.args[0] as PlaylistFile;
         const text = JSON.stringify(value);
-        if (value.format !== 'MediaBudsPlaylist' || value.version !== 1 || !Array.isArray(value.items) || text.length > 4 * 1024 * 1024) throw new Error('播放列表数据无效');
+        if (config) {
+          if (String(value.format) !== 'mediabuds.encrypted-preferences' || text.length > 98304) throw new Error('Invalid backup');
+        } else if (value.format !== 'MediaBudsPlaylist' || value.version !== 1 || !Array.isArray(value.items) || text.length > 4 * 1024 * 1024) throw new Error('播放列表数据无效');
         const safeName = String(value.name || '播放列表').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60);
-        const uris = await new picker.DocumentViewPicker(getContext(this)).save({ newFileNames: [`${safeName}.mbplaylist`] });
+        const uris = await new picker.DocumentViewPicker(getContext(this)).save({ newFileNames: [config ? 'MediaBuds-preferences.json' : `${safeName}.mbplaylist`] });
         if (!uris.length) return 'false';
         const file = fs.openSync(uris[0], fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
         try {
@@ -334,9 +338,11 @@ struct SharedWeb {
         } finally { fs.closeSync(file); }
         return 'true';
       }
+      case 'importConfig':
       case 'importPlaylistFile': {
+        const config = request.method === 'importConfig';
         const uris = await new picker.DocumentViewPicker(getContext(this)).select({ maxSelectNumber: 1,
-          fileSuffixFilters: ['MediaBuds 播放列表|.mbplaylist,.json'] });
+          fileSuffixFilters: [config ? 'MediaBuds|.json' : 'MediaBuds 播放列表|.mbplaylist,.json'] });
         if (!uris.length) return 'null';
         const file = fs.openSync(uris[0], fs.OpenMode.READ_ONLY);
         const chunks: Array<Uint8Array> = [];
@@ -347,7 +353,7 @@ struct SharedWeb {
             const count = fs.readSync(file.fd, chunk.buffer);
             if (count <= 0) break;
             total += count;
-            if (total > 4 * 1024 * 1024) throw new Error('播放列表文件过大');
+            if (total > (config ? 98304 : 4 * 1024 * 1024)) throw new Error('播放列表文件过大');
             chunks.push(chunk.slice(0, count));
           }
         } finally { fs.closeSync(file); }
@@ -442,7 +448,8 @@ struct SharedWeb {
       } else if (url.endsWith('/ui/mobile-bridge.js')) {
         response.setResponseData($rawfile('ui/mobile-bridge.js'));
         response.setResponseMimeType('application/javascript');
-      } else if (url.endsWith('/ui/settings.js') || url.endsWith('/ui/i18n.js') || url.endsWith('/ui/media-transport.js') || url.endsWith('/ui/video-view.js') ||
+      } else if (url.endsWith('/ui/portable.js') || url.endsWith('/ui/preferences.js') ||
+        url.endsWith('/ui/settings.js') || url.endsWith('/ui/i18n.js') || url.endsWith('/ui/media-transport.js') || url.endsWith('/ui/video-view.js') ||
         url.endsWith('/ui/audio-view.js') || url.endsWith('/ui/image-view.js') || url.endsWith('/ui/bilibili.js') ||
         url.endsWith('/ui/online-view.js') || url.endsWith('/ui/speed-export.js')) {
         response.setResponseData($rawfile('ui/' + url.substring(url.lastIndexOf('/') + 1)));

@@ -53,6 +53,8 @@
     savePlaylists: (lists) => invoke('savePlaylists', lists),
     remove: (id) => invoke('remove', id),
     mediaUrl: (id) => invoke('mediaUrl', id),
+    exportConfig: value => invoke('exportConfig', value),
+    importConfig: () => invoke('importConfig'),
     exportPlaylistFile: (value) => invoke('exportPlaylistFile', value),
     importPlaylistFile: () => invoke('importPlaylistFile')
   };

@@ -38,6 +38,8 @@ contextBridge.exposeInMainWorld('mediaBuds', {
   remove: (id) => call('remove', id),
   mediaUrl: (id) => call('mediaUrl', id),
   lyrics: id => call('lyrics', id),
+  exportConfig: value => call('exportConfig', value),
+  importConfig: () => call('importConfig'),
   exportPlaylistFile: (value) => call('exportPlaylistFile', value, document.documentElement.lang),
   importPlaylistFile: () => call('importPlaylistFile', document.documentElement.lang)
 });

@@ -56,6 +56,7 @@
       media.muted = false;
     }
     function setRate(rate) {
+      if (media.localName === 'video') videoPreferences.changed(rate);
       speed.value = String(rate);
       media.defaultPlaybackRate = media.playbackRate = rate;
     }
@@ -79,6 +80,9 @@
     action('previous').addEventListener('click', () => adjacent(-1, true));
     action('next').addEventListener('click', () => adjacent(1, true));
     action('mute').addEventListener('click', () => { media.muted = !media.muted; });
+    if (media.localName === 'video') {
+      document.addEventListener('videoratechange', () => setRate(videoPreferences.get().rate));
+    }
     speed.addEventListener('change', () => setRate(Number(speed.value)));
     exportSpeed.addEventListener('click', () => {
       const item = currentItem();
@@ -92,6 +96,7 @@
 
     return {
       load(url) {
+        if (media.localName === 'video') speed.value = String(videoPreferences.get().rate);
         media.defaultPlaybackRate = media.playbackRate = Number(speed.value);
         media.src = url;
       },

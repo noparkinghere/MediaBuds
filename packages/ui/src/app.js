@@ -4,15 +4,14 @@
   const api = window.mediaBuds;
   const themes = window.createThemes();
   const themeKey = 'mediabuds-theme';
-  const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
-  let themeMode = 'system';
+  let themeMode = 'sky';
   try {
     const saved = localStorage.getItem(themeKey);
     if (themes.has(saved)) themeMode = saved;
+    else if (saved) localStorage.setItem(themeKey, themeMode);
   } catch (_) { /* The current session still supports theme changes. */ }
   function applyTheme() {
-    const resolved = themeMode === 'system' ? (systemTheme.matches ? 'dark' : 'light') : themeMode;
-    themes.apply(resolved);
+    themes.apply(themeMode);
     document.querySelectorAll('[data-theme-mode]').forEach((button) => {
       button.setAttribute('aria-pressed', String(button.dataset.themeMode === themeMode));
     });
@@ -22,8 +21,6 @@
     $('theme-toggle').setAttribute('aria-expanded', 'false');
   }
   applyTheme();
-  if (systemTheme.addEventListener) systemTheme.addEventListener('change', () => { if (themeMode === 'system') applyTheme(); });
-  else systemTheme.addListener(() => { if (themeMode === 'system') applyTheme(); });
   let records = [];
   let playlists = [];
   let activeList = 'default';
@@ -873,7 +870,7 @@
     }
   }
   updatePreferences();
-  window.setupPreferences(api, () => {
+  window.setupPreferences(api, themes, () => {
     closeThemeMenu();
     showLanguages(false);
     views.online.size();

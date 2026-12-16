@@ -3,7 +3,6 @@
   const t = i18n.text;
   // Seed color, accessible action color, and header. Keep the original storage keys.
   const palettes = new Map([
-    ['system', ['跟随系统']],
     ['light', ['薄荷晨光', '#087E70', null, '#0A756B']],
     ['dark', ['松林夜色', '#6CDEC8', null, '#123B3A']],
     ['sky', ['晴空蓝', '#00AEEC', '#006F9C', '#006F9C']],
@@ -51,7 +50,7 @@
     };
   };
 
-  window.setupPreferences = (api, onVisibilityChange) => {
+  window.setupPreferences = (api, themes, onVisibilityChange) => {
     const dialog = $('settings-dialog');
     const content = dialog.querySelector('.settings-content');
     const nav = dialog.querySelectorAll('[data-page]');
@@ -75,6 +74,15 @@
     let busy = false;
     let feedback = '';
 
+    const backup = window.setupBackup(api, themes, {
+      available: () => available,
+      busy: () => busy,
+      refresh() {
+        resetEditor();
+        if (available) reconcile();
+      }
+    });
+
     function differences() {
       return Object.values(formats || {}).flat().filter(ext => baseline.has(ext) !== selected.has(ext));
     }
@@ -94,6 +102,10 @@
         '.' + ext + ' → ' + (selected.has(ext) ? 'MediaBuds' : t('选择其他应用'))).join(i18n.en ? ', ' : '、');
       $('default-status').textContent = feedback ? t(feedback) : pending.length
         ? (i18n.en ? 'Pending: ' : '待处理：') + pending.length : t('没有待处理的更改');
+      const imported = backup.pending() !== null;
+      $('imported-defaults').hidden = !imported;
+      $('discard-defaults').hidden = !imported;
+      $('discard-defaults').disabled = busy;
       apply.disabled = busy || !pending.length;
       check.disabled = busy;
     }
@@ -134,6 +146,7 @@
 
     async function reconcile(submit = false) {
       if (!available || busy) return;
+      const imported = !formats && backup.pending();
       const changed = differences();
       busy = true;
       feedback = submit ? '正在应用，请保持 Windows 设置窗口在前台…' : '正在检查 Windows 默认应用…';
@@ -152,7 +165,8 @@
         baseline = new Set(actual);
         const desired = new Set(actual);
         for (const ext of changed) selected.has(ext) ? desired.add(ext) : desired.delete(ext);
-        selected = desired;
+        selected = imported ? new Set(imported) : desired;
+        if (backup.pending() && !differences().length) backup.discard();
         feedback = !changed.length ? '' : differences().length
           ? '仍有格式未生效，请在 Windows 设置中确认后重新检查。' : '已核对，所有更改均已生效。';
         await api.finishDefaults();
@@ -171,8 +185,9 @@
         button.setAttribute('aria-current', active ? 'page' : 'false');
         $(button.dataset.page).hidden = !active;
       }
+      if (page !== 'backup') backup.clear();
       content.scrollTop = 0;
-      if (page === 'defaults' && !formats) reconcile();
+      if (page === 'defaults' && !formats && !busy) reconcile();
     }
     function open(page) {
       if (!dialog.open) {
@@ -190,9 +205,16 @@
     });
     dialog.addEventListener('close', () => {
       if (dialog.open) return;
+      backup.clear();
       originalParent.append(controls);
       if (!busy) resetEditor();
       onVisibilityChange();
+    });
+    $('discard-defaults').addEventListener('click', () => {
+      backup.discard();
+      selected = new Set(baseline);
+      feedback = '';
+      update();
     });
     check.addEventListener('click', () => reconcile());
     apply.addEventListener('click', () => reconcile(true));
