@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, net, protocol, screen, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, net, protocol, screen, shell, clipboard, ClipboardItem } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -246,10 +246,17 @@ function createWindow() {
         await submitName('第 1 季');
         if (!document.querySelector('.tree-folder > summary')?.textContent.includes('第 1 季')) throw new Error('目录重命名失败');
         context(document.querySelector('.playlist-chip.active'));
+        const waitForPlaylistUpdate = async (ready, operation) => {
+          for (let i = 0; i < 50; i++) {
+            if (ready()) return;
+            await pause();
+          }
+          throw new Error(operation + '超时，最后的提示为 ' + document.querySelector('#toast').textContent);
+        };
         menu('保存为播放列表文件');
-        await pause();
+        await waitForPlaylistUpdate(() => document.querySelector('#toast').textContent === '已保存「已重命名」播放列表文件', '保存播放列表');
         document.querySelector('#import-list').click();
-        await pause();
+        await waitForPlaylistUpdate(() => document.querySelector('.playlist-chip.active')?.title === '已重命名 (2)', '导入播放列表');
         const imported = (await window.mediaBuds.getPlaylists()).find(item => item.name === '已重命名 (2)');
         if (!imported || !imported.folders.includes('第 1 季/空目录') ||
             !Object.values(imported.names).includes('预告片')) throw new Error('播放列表文件往返丢失结构或名称');
@@ -343,22 +350,31 @@ function createWindow() {
         speed.dispatchEvent(new Event('change'));
         if (rate.value !== '2' || find('#audio').playbackRate !== 1 || find('#video').playbackRate !== 2)
           throw new Error('Video rate should only affect local video');
+        find('[data-page=music-settings]').click();
+        const mode = find('#music-mode');
+        const bass = find('#music-equalizer input');
+        mode.value = 'one';
+        mode.dispatchEvent(new Event('change'));
+        bass.value = '3';
+        bass.dispatchEvent(new Event('input'));
         find('[data-page=backup]').click();
         find('#backup-method').value = 'key';
         find('#backup-method').dispatchEvent(new Event('change'));
         find('#generate-key').click();
         find('#export-config').click();
         await wait(() => !find('#export-config').disabled);
+        musicPreferences.set({ mode: 'sequence', bands: [0, 0, 0, 0, 0] });
         find('#theme-grid [data-theme-mode=rose]').click();
         find('#remember-rate').click();
         rate.value = '1';
         rate.dispatchEvent(new Event('change'));
         find('#import-config').click();
         await wait(() => !find('#config-preview').hidden);
-        if (rate.value !== '1' || document.documentElement.dataset.theme !== 'rose')
+        if (rate.value !== '1' || mode.value !== 'sequence' || bass.value !== '0' || document.documentElement.dataset.theme !== 'rose')
           throw new Error('Import applied before confirmation');
         find('#restore-config').click();
         if (rate.value !== '2' || !find('#remember-rate').checked || document.documentElement.dataset.theme !== 'sky' ||
+            mode.value !== 'one' || bass.value !== '3' || find('#listen-mode').value !== 'one' ||
             JSON.parse(localStorage.getItem('mediabuds-video')).rate !== 2)
           throw new Error('Failed to restore portable preferences');
         find('[data-page=defaults]').click();
@@ -454,6 +470,14 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
       const body = stat.size ? Readable.toWeb(fs.createReadStream(source, { start: range.start, end: range.end })) : null;
       return new Response(body, { status: range.partial ? 206 : 200, headers });
     } catch (_) { return new Response('Not found', { status: 404 }); }
+  });
+  const pictureDialog = externalOpenSmoke ? {
+    showSaveDialog: async (_window, options) => ({
+      filePath: path.join(app.getPath('userData'), 'output' + path.extname(options.defaultPath))
+    })
+  } : dialog;
+  require('./media-actions').registerMediaActions({
+    handle, store, window: () => mainWindow, dialog: pictureDialog, clipboard, ClipboardItem
   });
   handle('list', () => store.list());
   handle('bilibiliDetails', id => bilibili.details(id));

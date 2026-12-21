@@ -4,6 +4,12 @@
     <application android:allowBackup="false" android:label="MediaBuds" android:icon="@drawable/app_icon"
         android:theme="@style/MediaBudsTheme"
         android:usesCleartextTraffic="false">
+        <provider android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.pictures"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/picture_paths" />
+        </provider>
         <activity android:name=".SharedUiActivity" android:exported="true" android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>

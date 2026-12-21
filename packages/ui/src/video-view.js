@@ -4,6 +4,29 @@
     const video = root.querySelector('video');
     const viewport = root.querySelector('.video-viewport');
     const pane = root.parentElement;
+    const tools = window.createMediaTools(actions);
+    video.crossOrigin = 'anonymous';
+    actions.bindContextMenu(viewport, () => {
+      const item = actions.currentItem();
+      if (item?.kind !== 'video') return [];
+      const frame = action => {
+        const canvas = mediaTools.canvas(video.videoWidth, video.videoHeight);
+        canvas.getContext('2d').drawImage(video, 0, 0);
+        return tools.send(canvas, action);
+      };
+      const disabled = video.readyState < 2;
+      return [
+        { label: t('复制当前画面'), disabled, run: () => frame('copy') },
+        { label: t('保存当前画面'), disabled, run: () => frame('save') },
+        mediaTools.jumpTo(video),
+        { label: t('视频信息'), run: () => tools.details('视频信息', item, [
+          ['分辨率', video.videoWidth + ' × ' + video.videoHeight],
+          ['时长', mediaTools.formatTime(video.duration)],
+          ['当前位置', mediaTools.formatTime(video.currentTime)]
+        ]) },
+        ...tools.files(item)
+      ];
+    });
     const controls = root.querySelector('[data-controls]');
     const transport = window.createMediaTransport(video, controls, actions);
     const fullscreen = document.createElement('button');

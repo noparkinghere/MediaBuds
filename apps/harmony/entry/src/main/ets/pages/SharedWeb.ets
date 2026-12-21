@@ -7,8 +7,9 @@ import fs from '@ohos.file.fs';
 import preferences from '@ohos.data.preferences';
 import cryptoFramework from '@ohos.security.cryptoFramework';
 import util from '@ohos.util';
+import pasteboard from '@ohos.pasteboard';
 import { ExternalOpenState } from '../ExternalOpenState';
-import { SpeedOutput } from './SpeedOutput';
+import { MediaOutput } from './MediaOutput';
 
 interface MediaItem {
   id: string;
@@ -73,7 +74,7 @@ struct SharedWeb {
   private playlists: Array<Playlist> = [];
   private opening: Promise<void> | null = null;
   private mediaDir: string = '';
-  private speedOutput: SpeedOutput | null = null;
+  private mediaOutput: MediaOutput | null = null;
 
   aboutToAppear(): void {
     this.opening = this.openLibrary();
@@ -81,8 +82,8 @@ struct SharedWeb {
   }
   aboutToDisappear(): void {
     ExternalOpenState.onOpen = null;
-    this.speedOutput?.discard();
-    this.speedOutput = null;
+    this.mediaOutput?.discard();
+    this.mediaOutput = null;
   }
 
   private async openLibrary(): Promise<void> {
@@ -296,24 +297,31 @@ struct SharedWeb {
         if (!this.items.some((item: MediaItem) => item.id === id)) throw new Error('文件不存在');
         return JSON.stringify(`https://mediabuds.local/media/${id}`);
       }
-      case 'beginSpeedExport': {
-        if (this.speedOutput) throw new Error('正在保存倍速文件');
-        const item = this.items.find((entry: MediaItem) => entry.id === id);
-        if (!item) throw new Error('文件不存在');
-        this.speedOutput = new SpeedOutput(getContext(this).cacheDir, this.randomId(), item.name,
-          item.sourceUri || '', item.kind, Number(request.args[1]), String(request.args[2]));
-        return JSON.stringify(this.speedOutput.token);
-      }
-      case 'appendSpeedExport': {
-        if (!this.speedOutput || this.speedOutput.token !== id) throw new Error('导出数据无效');
-        this.speedOutput.append(String(request.args[1]));
+      case 'copyText': {
+        if (!id.length || id.length > 1024 * 1024) throw new Error('文本为空或过长');
+        await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, id));
         return 'true';
       }
-      case 'finishSpeedExport': {
-        const current = this.speedOutput;
+      case 'beginPicture':
+      case 'beginSpeedExport': {
+        if (this.mediaOutput) throw new Error('正在保存媒体文件');
+        const item = this.items.find((entry: MediaItem) => entry.id === id);
+        if (!item) throw new Error('文件不存在');
+        this.mediaOutput = new MediaOutput(getContext(this).cacheDir, this.randomId(), item.name,
+          item.sourceUri || '', item.kind, Number(request.args[1]), String(request.args[2]),
+          request.method === 'beginPicture' ? String(request.args[1]) : '');
+        return JSON.stringify(this.mediaOutput.token);
+      }
+      case 'appendOutput': {
+        if (!this.mediaOutput || this.mediaOutput.token !== id) throw new Error('导出数据无效');
+        this.mediaOutput.append(String(request.args[1]));
+        return 'true';
+      }
+      case 'finishOutput': {
+        const current = this.mediaOutput;
         if (!current || current.token !== id) return 'false';
         try { return String(String(request.args[1]) === 'true' && await current.save(getContext(this))); }
-        finally { current.discard(); this.speedOutput = null; }
+        finally { current.discard(); this.mediaOutput = null; }
       }
       case 'exportConfig':
       case 'exportPlaylistFile': {
@@ -338,11 +346,13 @@ struct SharedWeb {
         } finally { fs.closeSync(file); }
         return 'true';
       }
+      case 'importLyrics':
       case 'importConfig':
       case 'importPlaylistFile': {
         const config = request.method === 'importConfig';
+        const lyrics = request.method === 'importLyrics';
         const uris = await new picker.DocumentViewPicker(getContext(this)).select({ maxSelectNumber: 1,
-          fileSuffixFilters: [config ? 'MediaBuds|.json' : 'MediaBuds 播放列表|.mbplaylist,.json'] });
+          fileSuffixFilters: [lyrics ? 'LRC|.lrc,.txt' : config ? 'MediaBuds|.json' : 'MediaBuds 播放列表|.mbplaylist,.json'] });
         if (!uris.length) return 'null';
         const file = fs.openSync(uris[0], fs.OpenMode.READ_ONLY);
         const chunks: Array<Uint8Array> = [];
@@ -353,6 +363,7 @@ struct SharedWeb {
             const count = fs.readSync(file.fd, chunk.buffer);
             if (count <= 0) break;
             total += count;
+            if (lyrics && total > 1024 * 1024) throw new Error('歌词文件不能超过 1 MB');
             if (total > (config ? 98304 : 4 * 1024 * 1024)) throw new Error('播放列表文件过大');
             chunks.push(chunk.slice(0, count));
           }
@@ -360,7 +371,9 @@ struct SharedWeb {
         const bytes = new Uint8Array(total);
         let offset = 0;
         chunks.forEach((chunk: Uint8Array) => { bytes.set(chunk, offset); offset += chunk.length; });
-        return JSON.stringify(JSON.parse(new util.TextDecoder('utf-8').decode(bytes)));
+        const content = new util.TextDecoder('utf-8').decode(bytes);
+        if (lyrics) return JSON.stringify(content);
+        return JSON.stringify(JSON.parse(content));
       }
       default: throw new Error('未知接口');
     }
@@ -439,6 +452,9 @@ struct SharedWeb {
       } else if (url.endsWith('/ui/style.css')) {
         response.setResponseData($rawfile('ui/style.css'));
         response.setResponseMimeType('text/css');
+      } else if (url.endsWith('/ui/media-tools.css')) {
+        response.setResponseData($rawfile('ui/media-tools.css'));
+        response.setResponseMimeType('text/css');
       } else if (url.endsWith('/ui/media-views.css')) {
         response.setResponseData($rawfile('ui/media-views.css'));
         response.setResponseMimeType('text/css');
@@ -448,7 +464,9 @@ struct SharedWeb {
       } else if (url.endsWith('/ui/mobile-bridge.js')) {
         response.setResponseData($rawfile('ui/mobile-bridge.js'));
         response.setResponseMimeType('application/javascript');
-      } else if (url.endsWith('/ui/portable.js') || url.endsWith('/ui/preferences.js') ||
+      } else if (url.endsWith('/ui/media-tags.js') || url.endsWith('/ui/media-tools.js') ||
+        url.endsWith('/ui/music-tools.js') || url.endsWith('/ui/photo-tools.js') ||
+        url.endsWith('/ui/portable.js') || url.endsWith('/ui/preferences.js') ||
         url.endsWith('/ui/settings.js') || url.endsWith('/ui/i18n.js') || url.endsWith('/ui/media-transport.js') || url.endsWith('/ui/video-view.js') ||
         url.endsWith('/ui/audio-view.js') || url.endsWith('/ui/image-view.js') || url.endsWith('/ui/bilibili.js') ||
         url.endsWith('/ui/online-view.js') || url.endsWith('/ui/speed-export.js')) {
@@ -464,10 +482,12 @@ struct SharedWeb {
       return response;
     }
     try {
-      const id = url.split('/').pop() || '';
+      const parts = url.split('?segment=');
+      const segment = parts.length === 2 ? parts[1] : '';
+      const id = parts[0].split('/').pop() || '';
       const item = this.items.find((entry: MediaItem) => entry.id === id);
       if (!item) throw new Error('文件不存在');
-      const rangeHeader = request.getRequestHeader().find((header: Header) => header.headerKey.toLowerCase() === 'range')?.headerValue || '';
+      const rangeHeader = segment ? 'bytes=' + segment : request.getRequestHeader().find((header: Header) => header.headerKey.toLowerCase() === 'range')?.headerValue || '';
       let start = 0;
       let end = item.size - 1;
       let partial = false;
@@ -481,6 +501,10 @@ struct SharedWeb {
       }
       end = Math.min(end, start + (item.kind === 'image' ? item.size : 2 * 1024 * 1024) - 1);
       if (end < item.size - 1) partial = true;
+      if (segment) {
+        if (end - start >= 2 * 1024 * 1024) throw new Error('无效范围');
+        partial = false;
+      }
       const file = fs.openSync(`${this.mediaDir}/${item.storedName}`, fs.OpenMode.READ_ONLY);
       let content: Uint8Array;
       try {

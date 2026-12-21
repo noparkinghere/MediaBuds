@@ -3,12 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://mediabuds.local mediabuds:; media-src 'self' https://mediabuds.local mediabuds: blob:; connect-src 'self' mediabuds:; frame-src https://player.bilibili.com https://www.bilibili.com/blackboard/webplayer/mbplayer.html; object-src 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://mediabuds.local mediabuds:; media-src 'self' https://mediabuds.local mediabuds: blob:; connect-src 'self' https://mediabuds.local mediabuds:; frame-src https://player.bilibili.com https://www.bilibili.com/blackboard/webplayer/mbplayer.html; object-src 'none'; base-uri 'none'">
   <meta name="theme-color" content="#101318">
   <title>MediaBuds</title>
   <link rel="icon" type="image/png" href="app-icon.png">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="media-views.css">
+  <link rel="stylesheet" href="media-tools.css">
 </head>
 <body>
   <div class="shell">
@@ -104,9 +105,45 @@
         </aside>
       </section>
       <section id="audio-view" class="media-view audio-view" hidden aria-label="音频播放器">
-        <div class="audio-now-playing">
-          <div class="audio-cover" aria-hidden="true">♫</div>
-          <div class="audio-info"><span class="audio-label">音频</span><h2 class="audio-title"></h2><p class="audio-queue"></p></div>
+        <div class="listening-content">
+          <div class="audio-now-playing">
+            <div class="audio-cover"><span aria-hidden="true">♫</span><button type="button" id="album-open" aria-label="查看专辑封面" title="查看专辑封面" hidden><img id="album-cover" alt="" hidden></button></div>
+            <div class="audio-info">
+              <span class="audio-label">音频</span><h2 class="audio-title"></h2>
+              <p id="album-artist"></p><p id="album-format"></p><p class="audio-queue"></p>
+            </div>
+          </div>
+          <div class="listen-controls">
+            <select id="listen-mode" aria-label="播放模式" title="播放模式"></select>
+            <button type="button" id="listen-eq">均衡器</button>
+            <button type="button" id="listen-loop" title="标记需要反复播放的片段">A–B 复读</button>
+            <button type="button" id="listen-sleep" aria-haspopup="menu">定时停止</button>
+            <button type="button" id="listen-more" aria-label="更多音乐工具" title="更多音乐工具" aria-haspopup="menu">•••</button>
+          </div>
+          <div class="listening-lists">
+            <section class="listening-column">
+              <header><h3>播放队列</h3><span id="listen-count"></span><button type="button" id="clear-upcoming" hidden>清空待播</button></header>
+              <div id="queue-filter" hidden>
+                <input type="search" id="queue-search" aria-label="搜索当前队列" placeholder="搜索当前队列" maxlength="240">
+                <button id="queue-current" type="button" title="定位当前歌曲" aria-label="定位当前歌曲">◎</button>
+              </div>
+              <div class="listen-scroll"><div id="listen-upcoming"></div><div id="listening-tracks"></div></div>
+              <div id="queue-pages" hidden>
+                <button id="queue-prev" type="button" aria-label="上一页">‹</button>
+                <span id="queue-page"></span>
+                <button id="queue-next" type="button" aria-label="下一页">›</button>
+              </div>
+            </section>
+            <section class="listening-column">
+              <header><h3>歌词</h3>
+                <button type="button" id="lyrics-earlier" title="歌词提前 0.5 秒" aria-label="歌词提前 0.5 秒">−</button>
+                <button type="button" id="lyrics-offset" title="重置歌词时间">0.0 s</button>
+                <button type="button" id="lyrics-later" title="歌词延后 0.5 秒" aria-label="歌词延后 0.5 秒">＋</button>
+                <button type="button" id="lyrics-open">载入歌词</button>
+              </header>
+              <div id="listening-lyrics" class="listen-scroll"></div>
+            </section>
+          </div>
         </div>
         <audio id="audio" preload="metadata"></audio>
         <div class="av-controls" data-controls></div>
@@ -125,7 +162,7 @@
             <button id="photo-fit" type="button" aria-pressed="true">适应窗口</button><button id="photo-actual" type="button" aria-pressed="false" title="原始大小">1:1</button><button id="photo-zoom-out" type="button" aria-label="缩小图片">−</button><span id="photo-scale">—</span><button id="photo-zoom-in" type="button" aria-label="放大图片">＋</button><button id="photo-rotate" type="button" title="顺时针旋转 90 度">旋转 ↻</button>
           </div>
           <div class="image-extras" role="group" aria-label="幻灯片和全屏">
-            <button id="photo-slideshow" type="button" aria-pressed="false">幻灯片</button><button id="slide-interval" type="button" title="幻灯片间隔">5 秒</button><button data-action="fullscreen" type="button" title="全屏" aria-label="全屏">⛶</button>
+            <button id="photo-tools" type="button" title="更多图片工具" aria-label="更多图片工具" aria-haspopup="menu">•••</button><button id="photo-slideshow" type="button" aria-pressed="false">幻灯片</button><button id="slide-interval" type="button" title="幻灯片间隔">5 秒</button><button data-action="fullscreen" type="button" title="全屏" aria-label="全屏">⛶</button>
           </div>
           <span id="photo-dimensions"></span>
         </footer>
@@ -181,6 +218,7 @@
     <nav aria-label="设置">
       <button data-page="general">常规</button>
       <button data-page="playback">视频播放</button>
+      <button data-page="music-settings">音乐播放</button>
       <button data-page="defaults">默认应用</button>
       <button data-page="appearance">主题与外观</button>
       <button data-page="backup">配置迁移</button>
@@ -206,9 +244,22 @@
           <p>开启后，播放器中调整的倍速将用于之后打开的本地视频。关闭后，新视频使用上方设置的速度。不影响音频和在线流媒体。</p>
         </div>
       </section>
+      <section id="music-settings" hidden>
+        <h2>音乐播放</h2>
+        <div class="preference-card">
+          <label for="music-mode">播放模式</label>
+          <select id="music-mode"></select>
+          <p>顺序播放到最后一首时停止。手动切歌仍可从末尾回到开头。</p>
+        </div>
+        <div class="preference-card">
+          <h3>均衡器</h3>
+          <div id="music-equalizer"></div>
+          <p>仅调整本机音乐播放效果，不改变原文件和导出的音频。</p>
+        </div>
+      </section>
       <section id="backup" hidden>
         <h2>配置迁移</h2>
-        <p>备份主题、语言、视频倍速和默认应用选择。媒体库、播放列表和登录信息不包含在内。</p>
+        <p>备份主题、语言、视频倍速、音乐播放模式、均衡器和默认应用选择。媒体库、播放列表和登录信息不包含在内。</p>
         <div class="preference-card">
           <label for="backup-method">加密方式</label>
           <select id="backup-method"><option value="password">密码</option><option value="key">密钥</option></select>
@@ -265,6 +316,10 @@
   <script src="preferences.js"></script>
   <script src="settings.js"></script>
   <script src="mobile-bridge.js"></script>
+  <script src="media-tags.js"></script>
+  <script src="media-tools.js"></script>
+  <script src="music-tools.js"></script>
+  <script src="photo-tools.js"></script>
   <script src="media-transport.js"></script>
   <script src="video-view.js"></script>
   <script src="audio-view.js"></script>

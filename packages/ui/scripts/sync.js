@@ -21,13 +21,29 @@ const backup = Buffer.from(buildSync({
     EXTENSIONS: JSON.stringify(Object.values(mediaExtensions).flat())
   }
 }).outputFiles[0].contents);
-files.push('portable.js');
+const tags = buildSync({
+  entryPoints: [path.join(source, 'media-tags.mjs')], bundle: true, write: false, metafile: true,
+  absWorkingDir: root, format: 'iife', globalName: 'mediaTags', target: 'es2020', minify: true
+});
+const modules = new Set(Object.keys(tags.metafile.inputs).map(input =>
+  input.match(/^node_modules\/(?:@[^/]+\/)?[^/]+/)?.[0]).filter(Boolean));
+const notices = [...modules].sort().map(folder => {
+  const directory = path.join(root, folder);
+  const name = fs.readdirSync(directory).find(file => /^licen[cs]e(\.\w+)?$/i.test(file));
+  return folder.slice('node_modules/'.length) + '\n' +
+    fs.readFileSync(path.join(directory, name), 'utf8').replace(/\r\n/g, '\n').replaceAll('*/', '* /').trim();
+});
+const bundles = new Map([
+  ['portable.js', backup],
+  ['media-tags.js', Buffer.from('/*\n' + notices.join('\n\n') + '\n*/\n' + tags.outputFiles[0].text)]
+]);
+files.push(...bundles.keys());
 let stale = false;
 for (const target of targets) {
   const directory = path.join(root, target);
   if (!process.argv.includes('--check')) fs.mkdirSync(directory, { recursive: true });
   for (const file of files) {
-    const from = file === 'portable.js' ? backup : fs.readFileSync(path.join(source, file));
+    const from = bundles.get(file) ?? fs.readFileSync(path.join(source, file));
     const to = path.join(directory, file);
     if (process.argv.includes('--check')) {
       if (!fs.existsSync(to) || !from.equals(fs.readFileSync(to))) {

@@ -36,6 +36,24 @@
     }
   };
 
+  const musicKey = 'mediabuds-music';
+  let music = { mode: 'sequence', bands: [0, 0, 0, 0, 0] };
+  try {
+    const saved = JSON.parse(localStorage.getItem(musicKey));
+    if (portable.validMusic(saved)) music = saved;
+  } catch { /* Use the default order and unmodified sound. */ }
+  window.musicPreferences = {
+    get: () => ({ mode: music.mode, bands: [...music.bands] }),
+    set(value, save = true) {
+      if (!portable.validMusic(value)) return;
+      music = { mode: value.mode, bands: [...value.bands] };
+      if (save) {
+        try { localStorage.setItem(musicKey, JSON.stringify(music)); } catch { /* Keep this session. */ }
+      }
+      document.dispatchEvent(new Event('musicpreferenceschange'));
+    }
+  };
+
   window.setupBackup = (api, themes, defaults) => {
     const method = $('backup-method');
     const secret = $('backup-secret');
@@ -101,7 +119,7 @@
           const defaultApps = pending() ?? (defaults.available() ? (await api.loadDefaults()).selected : null);
           const envelope = await portable.seal({
             theme: document.documentElement.dataset.theme, language: document.documentElement.lang,
-            features: { video: currentVideo(), defaultApps }
+            features: { video: currentVideo(), music: musicPreferences.get(), defaultApps }
           }, mode, password, themes.has);
           if (ticket !== revision) return;
           const saved = await api.exportConfig(envelope);
@@ -118,6 +136,7 @@
           $('config-summary').textContent = ['MediaBuds ' + data.exportedWith, name,
             data.language === 'en' ? 'English' : '简体中文', video.rate + '×',
             t(video.remember ? '记住倍速' : '固定倍速'),
+            ...(data.features.music ? [t('音乐播放模式与均衡器')] : []),
             ...(data.features.defaultApps === null ? [] : [t('默认应用') + ' · ' + data.features.defaultApps.length])
           ].join(' / ');
           status.textContent = '';
@@ -144,6 +163,7 @@
           ['mediabuds-theme', data.theme], ['mediabuds-language', data.language],
           [videoKey, JSON.stringify(data.features.video)]
         ];
+        if (data.features.music) entries.push([musicKey, JSON.stringify(data.features.music)]);
         if (data.features.defaultApps !== null) entries.push([pendingKey, JSON.stringify(data.features.defaultApps)]);
         for (const [key, value] of entries) {
           before.set(key, localStorage.getItem(key));
@@ -158,6 +178,7 @@
         return;
       }
       setVideo(data.features.video, false);
+      if (data.features.music) musicPreferences.set(data.features.music, false);
       applySpeed();
       document.querySelector('#theme-grid [data-theme-mode="' + data.theme + '"]').click();
       document.querySelector('#general [data-language="' + data.language + '"]').click();

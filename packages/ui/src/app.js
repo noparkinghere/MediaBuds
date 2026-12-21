@@ -43,7 +43,17 @@
   const pane = document.querySelector('.player-pane');
   const speedExporter = window.createSpeedExporter(api, notify);
   const actions = { adjacent, fullscreen: toggleFullscreen, notify, speedExporter,
-    lyrics: api.lyrics, playTrack: id => select(id, { autoplay: true }),
+    api, bindContextMenu, showMenu, locationActions, queueItems, mediaTitle,
+    isCurrent: id => selected?.id === id, pick: id => select(id),
+    lyrics: api.lyrics, playTrack: (id, rewind = false) => select(id, { autoplay: true, rewind }),
+    async importSiblings(id) {
+      const items = await api.mediaFile(id, 'siblings');
+      await refresh();
+      if (selected?.id !== id || !items?.length) return;
+      items.sort((a, b) => nameSort.compare(a.name, b.name));
+      await addImportedList(items, [], 'folder', id);
+      notify(i18n.en ? 'Photos in folder: ' + items.length : '同目录图片共 ' + items.length + ' 张');
+    },
     resizeAudio: expanded => api.compactWindow?.(expanded ? 'expanded' : 'audio'),
     currentItem: () => selected, favorite: () => toggleFavorite({ addOnly: true }),
     windowDrag: api.videoWindowDrag, resetVideoWindow };
@@ -99,6 +109,9 @@
     if (activeView === views.image) views.image.showControls();
   }
   function closeCurrent() {
+    hideMenu();
+    document.querySelector('dialog.media-tool[open]')?.close();
+    views.audio.stopSession();
     selectionSerial++;
     selectionRequest++;
     lastPlaylistClick = null;
@@ -125,6 +138,7 @@
     $('track-title').classList.toggle('hidden', !kind);
     $('open-online').textContent = kind === 'online' ? t('更换链接') : t('在线流媒体');
     $('video-mode').classList.toggle('hidden', !selected);
+    $('video-mode').textContent = focused ? t('主窗口') : t('极简模式');
   }
   async function openOnline(service) {
     try {
@@ -139,6 +153,7 @@
       if (!parsed.playerUrl) throw new Error(t('短链接没有指向可播放的 B 站视频'));
 
       selectionSerial++;
+      views.audio.stopSession();
       activeView?.clear();
       selected = null;
       activeView = views.online;
@@ -175,13 +190,17 @@
     $('track-title').title = name;
     activeView.setTitle?.(name);
     activeView.updateQueue(index, queue.length, queue[index + 1] && mediaTitle(queue[index + 1]));
-    if (activeView === views.audio) views.audio.setTracks(queue, mediaTitle);
+    if (activeView === views.audio) views.audio.setTracks(queue);
   }
   async function select(id, { autoplay = false, focus = false, rewind = false } = {}) {
     const item = records.find((entry) => entry.id === id);
     if (!item) return;
     const request = ++selectionRequest;
     if (selected?.id !== id) {
+      hideMenu();
+      const tool = document.querySelector('dialog.media-tool[open]');
+      if (tool && (item.kind !== 'audio' || !tool.classList.contains('music-equalizer'))) tool.close();
+      if (item.kind !== 'audio') views.audio.stopSession();
       const serial = ++selectionSerial;
       activeView?.clear();
       selected = item;
@@ -330,43 +349,82 @@
       return item && { ...item, name: list.names?.[id] || item.name, folderPath: list.paths?.[id] ?? item.folderPath };
     }).filter(Boolean);
   }
-  function hideMenu() { $('item-menu').classList.add('hidden'); }
-  function showMenu(event, actions) {
-    event.preventDefault();
+  let menuOwner, menuBack;
+  function hideMenu(restoreFocus = false) {
+    const menu = $('item-menu');
+    if (menu.classList.contains('hidden')) return;
+    menu.classList.add('hidden');
+    if (restoreFocus && menuOwner?.isConnected) menuOwner.focus({ preventScroll: true });
+    menuOwner = menuBack = null;
+  }
+  function showMenu(event, actions, back = null) {
+    if (!actions?.length) return;
+    event.preventDefault?.();
     event.stopPropagation?.();
     const menu = $('item-menu');
+    if (menu.classList.contains('hidden')) menuOwner = document.activeElement;
+    menuBack = back;
     menu.replaceChildren();
-    for (const action of actions) {
+    const options = back ? [{ label: '‹  ' + t('返回上一级'), back }, ...actions] : actions;
+    for (const action of options) {
       const button = document.createElement('button');
       button.type = 'button';
       button.setAttribute('role', 'menuitem');
       button.textContent = action.label;
+      button.disabled = Boolean(action.disabled);
+      if (action.group) button.classList.add('menu-divider');
+      if (action.children) button.setAttribute('aria-haspopup', 'menu');
+      if (action.hint || action.children) {
+        const hint = document.createElement('span');
+        hint.textContent = action.children ? '›' : action.hint;
+        button.append(hint);
+      }
       button.addEventListener('click', async (click) => {
         click.stopPropagation();
-        hideMenu();
+        if (action.back) return action.back();
+        if (action.children) {
+          const anchor = { clientX: menu.offsetLeft, clientY: menu.offsetTop };
+          showMenu(anchor, action.children, () => {
+            showMenu(anchor, actions, back);
+            if (!click.detail) menu.children[options.indexOf(action)]?.focus();
+          });
+          if (!click.detail) menu.querySelector('button:nth-child(2):not(:disabled)')?.focus();
+          return;
+        }
+        hideMenu(true);
         try { await action.run(); } catch (error) { notify(error.message || String(error)); }
       });
       menu.append(button);
     }
     menu.classList.remove('hidden');
-    const width = menu.offsetWidth;
-    const height = menu.offsetHeight;
-    menu.style.left = `${Math.max(4, Math.min(event.clientX, innerWidth - width - 4))}px`;
-    menu.style.top = `${Math.max(4, Math.min(event.clientY, innerHeight - height - 4))}px`;
+    menu.scrollTop = 0;
+    menu.style.left = menu.style.top = '4px';
+    menu.style.left = Math.max(4, Math.min(event.clientX, innerWidth - menu.offsetWidth - 4)) + 'px';
+    menu.style.top = Math.max(4, Math.min(event.clientY, innerHeight - menu.offsetHeight - 4)) + 'px';
   }
   function bindContextMenu(element, actions) {
+    let timer;
     element.addEventListener('click', (event) => {
       if (Date.now() < suppressClickUntil) { event.preventDefault(); event.stopImmediatePropagation(); }
     }, true);
-    element.addEventListener('contextmenu', (event) => showMenu(event, actions()));
-    let timer;
+    element.addEventListener('contextmenu', (event) => {
+      clearTimeout(timer);
+      showMenu(event, actions(event));
+    });
     element.addEventListener('touchstart', (event) => {
+      clearTimeout(timer);
+      if (event.touches.length !== 1) return;
       const touch = event.touches[0];
-      if (!touch) return;
-      const point = { clientX: touch.clientX, clientY: touch.clientY, preventDefault() {} };
-      timer = setTimeout(() => { timer = null; suppressClickUntil = Date.now() + 700; showMenu(point, actions()); }, 650);
+      const point = { clientX: touch.clientX, clientY: touch.clientY, target: event.target };
+      timer = setTimeout(() => {
+        if (!element.isConnected) return;
+        const options = actions(point);
+        if (!options?.length) return;
+        suppressClickUntil = Date.now() + 700;
+        showMenu(point, options);
+      }, 650);
     }, { passive: true });
-    for (const name of ['touchend', 'touchcancel', 'touchmove']) element.addEventListener(name, () => { clearTimeout(timer); timer = null; }, { passive: true });
+    for (const name of ['touchend', 'touchcancel', 'touchmove']) element.addEventListener(name, () => clearTimeout(timer), { passive: true });
   }
   function renderList() {
     const list = $('media-list');
@@ -554,7 +612,7 @@
       list.paths[item.id] = '';
     }
   }
-  async function addImportedList(items, folders, type) {
+  async function addImportedList(items, folders, type, firstId) {
     const sequence = playlists.filter((list) => /^(folder|file)-/.test(list.id)).length + 1;
     let name = sequence === 1 ? t('当前播放列表') : `${t('当前播放列表')} ${sequence}`;
     for (let n = sequence + 1; playlists.some((list) => list.name === name); n++) name = `${t('当前播放列表')} ${n}`;
@@ -567,7 +625,7 @@
     queueListId = id;
     setMediaExpanded(false);
     await savePlaylists();
-    if (items.length) await select(items[0].id);
+    if (items.length) await select(firstId || items[0].id);
   }
   async function importFolder() {
     try {
@@ -747,6 +805,7 @@
     if (!list || !item) return [];
     return [
       ...locationActions(mediaId),
+      ...views.audio.queueActions(item),
       { label: t('重命名文件'), run: () => renameFile(listId, mediaId) },
       { label: t('保存为播放列表文件'), run: () => exportList(listId, [mediaId], list.names?.[mediaId] || item.name, null, true) },
       { label: t('从当前播放列表移除'), run: () => removeFromList(listId, mediaId) }
@@ -765,6 +824,7 @@
   function libraryActions(item) {
     return [
       ...locationActions(item.id),
+      ...views.audio.queueActions(item),
       { label: t('加入当前播放列表'), run: async () => {
         const list = listFor(activeList);
         if (!list) return;
@@ -959,8 +1019,13 @@
       if (action) api.windowAction(action).catch((error) => notify(error.message));
     });
   }
-  document.addEventListener('click', (event) => { if (!$('item-menu').contains(event.target)) hideMenu(); });
-  document.addEventListener('scroll', hideMenu, true);
+  document.addEventListener('click', event => {
+    if (!$('item-menu').contains(event.target) && !event.target.closest?.('#photo-tools, #listen-more, #listen-sleep')) hideMenu();
+  });
+  document.addEventListener('scroll', event => {
+    if (event.target !== $('item-menu') && !event.target.closest?.('#music-lyrics, #listening-lyrics')) hideMenu();
+  }, true);
+  window.addEventListener('blur', () => hideMenu());
   $('toggle-library').addEventListener('click', () => {
     if (layout === 'desktop') document.body.classList.toggle('library-collapsed');
     else document.body.classList.add('library-open');
@@ -972,6 +1037,33 @@
   $('scrim').addEventListener('click', () => document.body.classList.remove('library-open'));
 
   document.addEventListener('keydown', (event) => {
+    if (document.querySelector('dialog.media-tool[open]')) return;
+    const menu = $('item-menu');
+    if (!menu.classList.contains('hidden')) {
+      if (['ArrowLeft', 'ArrowRight'].includes(event.code)) {
+        if (event.code === 'ArrowLeft') menuBack?.();
+        else menu.querySelector('button[aria-haspopup]:focus')?.click();
+        event.preventDefault();
+        return;
+      }
+      if (event.code === 'Escape' || event.code === 'Tab') {
+        hideMenu(true);
+        event.preventDefault();
+        return;
+      }
+      if (['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.code)) {
+        const buttons = [...menu.querySelectorAll('button:not(:disabled)')];
+        const index = buttons.indexOf(document.activeElement);
+        const at = event.code === 'Home' ? 0 : event.code === 'End' ? buttons.length - 1
+          : event.code === 'ArrowDown' ? (index + 1) % buttons.length
+          : index <= 0 ? buttons.length - 1 : index - 1;
+        buttons[at]?.focus();
+        event.preventDefault();
+        return;
+      }
+      if (event.code === 'Enter' || event.code === 'Space') return;
+      hideMenu(true);
+    }
     if (settings.open || $('online-services').open || $('speed-export').open) return;
     if ($('video-help').open && event.code !== 'KeyH') return;
     if (event.code === 'Escape') {
@@ -987,6 +1079,10 @@
     }
     const target = event.target instanceof Element ? event.target : null;
     if (dialogResolve || target?.closest('input:not([type="range"]), textarea, [contenteditable="true"]')) return;
+    if (activeView === views.image && activeView.command(event)) {
+      event.preventDefault();
+      return;
+    }
     const control = target?.closest('button, input[type="range"], select');
     if (activeView === views.video && event.code === 'Space' && !event.shiftKey &&
         activeView.keydown(event)) {

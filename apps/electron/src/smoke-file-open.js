@@ -271,6 +271,7 @@ async function runExternalOpenSmoke({ app, window, firstPath }) {
   const run = script => window.webContents.executeJavaScript(script);
   const capture = async name => {
     if (!process.env.MEDIABUDS_CAPTURE_DIR) return;
+    fs.mkdirSync(process.env.MEDIABUDS_CAPTURE_DIR, { recursive: true });
     await new Promise(resolve => setTimeout(resolve, 200));
     fs.writeFileSync(path.join(process.env.MEDIABUDS_CAPTURE_DIR, name + '.png'), (await window.webContents.capturePage()).toPNG());
   };
@@ -281,12 +282,15 @@ async function runExternalOpenSmoke({ app, window, firstPath }) {
   await capture('expanded');
   await run('document.querySelector("#video-mode").click()');
   await waitFor(window, 'innerWidth > 600 && !document.querySelector("#audio").paused && document.querySelector("#music-panel").hidden', '切换主窗口时音频中断');
+  const tools = require('./smoke-media-tools')({ run, capture, printToPDF: () => window.webContents.printToPDF({}), wait: (condition, message) => waitFor(window, condition, message) });
+  await tools.music();
   await verifySpeedExport(window, 'audio', firstPath);
   console.log('检查已有实例再次打开文件');
   await openInExistingInstance(app, secondPath);
   await waitForView(window, secondPath, 'image');
   await waitFor(window, 'innerWidth <= 860 && innerHeight <= 580 && getComputedStyle(document.querySelector("#photo-viewport")).cursor === "grab"', '图片未进入可拖动的小窗口');
   await capture('photo');
+  await tools.picture(secondPath);
   const initialX = await run('document.querySelector("#photo").getBoundingClientRect().x');
   for (const [type, x] of [['mouseDown', 400], ['mouseMove', 430], ['mouseUp', 430]])
     window.webContents.sendInputEvent({ type, x, y: 230, button: 'left', clickCount: 1, modifiers: type === 'mouseMove' ? ['leftbuttondown'] : [] });
@@ -312,6 +316,7 @@ async function runExternalOpenSmoke({ app, window, firstPath }) {
   await recordVideo(window, videoPath);
   await openInExistingInstance(app, videoPath);
   await waitForView(window, videoPath, 'video');
+  await tools.video();
   await verifyVideoShortcuts(window);
   await waitFor(window, 'document.body.classList.contains("video-controls-hidden")', '视频控件没有自动隐藏');
   const overlay = await window.webContents.executeJavaScript(`(() => {
@@ -371,6 +376,7 @@ async function runExternalOpenSmoke({ app, window, firstPath }) {
   })()`);
   if (defaultList.items !== 4 || !defaultList.visible || defaultList.favoriteInTree)
     throw new Error(`系统直接打开文件未进入默认播放列表：${JSON.stringify(defaultList)}`);
+  await tools.compare(secondPath);
 }
 
 module.exports = { runExternalOpenSmoke };

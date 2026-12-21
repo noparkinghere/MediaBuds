@@ -1,6 +1,7 @@
 (() => {
   const t = window.i18n.text;
-  window.createImageView = (root, { adjacent, fullscreen, notify }) => {
+  window.createImageView = (root, actions) => {
+    const { adjacent, fullscreen, notify } = actions;
     const viewport = root.querySelector('#photo-viewport');
     const photo = root.querySelector('#photo');
     const scaleLabel = root.querySelector('#photo-scale');
@@ -17,6 +18,8 @@
     let timer;
     let scale = null;
     let rotation = 0;
+    let flipX = 1, flipY = 1;
+    photo.crossOrigin = 'anonymous';
     let pan = { x: 0, y: 0 };
     const pointers = new Map();
     let gesture;
@@ -43,7 +46,7 @@
       pan.y = Math.max(-limitY, Math.min(limitY, pan.y));
       photo.style.width = `${photo.naturalWidth}px`;
       photo.style.height = `${photo.naturalHeight}px`;
-      photo.style.transform = `translate(-50%, -50%) translate(${pan.x}px, ${pan.y}px) rotate(${rotation}deg) scale(${zoom})`;
+      photo.style.transform = `translate(-50%, -50%) translate(${pan.x}px, ${pan.y}px) scale(${flipX}, ${flipY}) rotate(${rotation}deg) scale(${zoom})`;
       scaleLabel.textContent = `${Math.max(1, Math.round(zoom * 100))}%`;
       fit.setAttribute('aria-pressed', String(scale === null));
       actual.setAttribute('aria-pressed', String(scale === 1));
@@ -70,7 +73,9 @@
     function play() {
       if (next.disabled) return;
       stop();
-      timer = setInterval(() => adjacent(1, true), intervals[intervalIndex] * 1000);
+      timer = setInterval(() => {
+        if (!tools.busy() && !document.querySelector('dialog[open], #item-menu:not(.hidden)')) adjacent(1, true);
+      }, intervals[intervalIndex] * 1000);
       slideshow.setAttribute('aria-pressed', 'true');
       slideshow.textContent = t('暂停');
     }
@@ -80,11 +85,31 @@
     });
     function toggle() { if (timer) stop(); else play(); }
     function browse(step) { adjacent(step, Boolean(timer)); }
-    function rotate() {
-      rotation = (rotation + 90) % 360;
+    function rotate(step = 90) {
+      rotation = (rotation + step * flipX * flipY + 360) % 360;
       pan = { x: 0, y: 0 };
       draw();
     }
+    const tools = window.createPhotoTools(actions, {
+      photo, viewport, rotate,
+      orientation: () => ({ ...imageSize(), flipX, flipY, rotation }),
+      flip(axis) {
+        if (axis === 'x') flipX *= -1; else flipY *= -1;
+        draw();
+      },
+      fitAxis(axis) {
+        pan = { x: 0, y: 0 };
+        setScale(axis === 'x' ? viewport.clientWidth / imageSize().width : viewport.clientHeight / imageSize().height);
+      },
+      reset() {
+        rotation = 0;
+        flipX = flipY = 1;
+        setScale(null);
+      }
+    });
+    actions.bindContextMenu(viewport, event => tools.menu(event));
+    const more = root.querySelector('#photo-tools');
+    more.addEventListener('click', () => mediaTools.menuFor(more, actions, tools.menu()));
     photo.addEventListener('load', draw);
     photo.addEventListener('error', () => {
       if (!photo.hasAttribute('src')) return;
@@ -96,7 +121,7 @@
     actual.addEventListener('click', () => setScale(1));
     root.querySelector('#photo-zoom-in').addEventListener('click', () => setScale((scale ?? fittedScale()) * 1.25));
     root.querySelector('#photo-zoom-out').addEventListener('click', () => setScale((scale ?? fittedScale()) / 1.25));
-    root.querySelector('#photo-rotate').addEventListener('click', rotate);
+    root.querySelector('#photo-rotate').addEventListener('click', () => rotate());
     root.querySelector('[data-action="fullscreen"]').addEventListener('click', fullscreen);
     previous.addEventListener('click', () => browse(-1));
     next.addEventListener('click', () => browse(1));
@@ -162,12 +187,15 @@
       document.addEventListener(name, () => { if (!root.hidden) showControls(); });
     return {
       showControls,
+      command: tools.command,
       load(url) { photo.src = url; showControls(); },
       setTitle(name) { photo.alt = name; },
       clear() {
         clearTimeout(hideTimer);
         document.body.classList.remove('photo-idle');
         stop();
+        tools.clear();
+        flipX = flipY = 1;
         photo.removeAttribute('src');
         photo.removeAttribute('style');
         scale = null;

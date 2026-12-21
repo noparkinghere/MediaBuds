@@ -2,33 +2,46 @@ import { common } from '@kit.AbilityKit';
 import fs from '@ohos.file.fs';
 import picker from '@ohos.file.picker';
 import util from '@ohos.util';
+import image from '@ohos.multimedia.image';
+import pasteboard from '@ohos.pasteboard';
 
-export class SpeedOutput {
+export class MediaOutput {
   readonly token: string;
   private readonly temporary: string;
   private readonly source: string;
   private readonly name: string;
   private readonly output: fs.File;
   private closed: boolean = false;
+  private picture: boolean = false;
+  private clipboard: boolean = false;
+  private size: number = 0;
 
-  constructor(cache: string, token: string, title: string, source: string, kind: string, rate: number, extension: string) {
-    if (!(kind === 'audio' && extension === 'weba' || kind === 'video' && extension === 'webm') ||
+  constructor(cache: string, token: string, title: string, source: string, kind: string, rate: number,
+    extension: string, action: string = '') {
+    this.picture = action !== '';
+    this.clipboard = action === 'copy';
+    if (this.picture) {
+      if (!(this.clipboard && extension === 'png' ||
+        action === 'save' && ['png', 'jpg', 'webp'].includes(extension))) throw new Error('图片格式不匹配');
+    } else if (!(kind === 'audio' && extension === 'weba' || kind === 'video' && extension === 'webm') ||
       ![0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3].includes(rate)) throw new Error('无法保存此媒体的倍速文件');
     this.token = token;
     this.source = source;
     const name = title.replace(/\.[^.]*$/, '').replace(/[\\/:*?"<>|]/g, '_').slice(0, 120);
-    this.name = `${name} ${rate}x.${extension}`;
-    this.temporary = `${cache}/speed-${token}.partial`;
+    this.name = name + (this.picture ? ' - MediaBuds.' : ' ' + rate + 'x.') + extension;
+    this.temporary = `${cache}/media-${token}.partial`;
     this.output = fs.openSync(this.temporary, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY);
   }
 
   append(value: string): void {
     if (this.closed || value.length > 350000) throw new Error('导出数据无效');
     const bytes = new util.Base64Helper().decodeSync(value);
+    this.size += bytes.length;
+    if (this.picture && this.size > 64 * 1024 * 1024) throw new Error('图片内容无效或超过 64 MB');
     let offset = 0;
     while (offset < bytes.length) {
       const written = fs.writeSync(this.output.fd, bytes.slice(offset).buffer);
-      if (written <= 0) throw new Error('无法写入倍速文件');
+      if (written <= 0) throw new Error(this.picture ? '无法保存图片' : '无法写入倍速文件');
       offset += written;
     }
   }
@@ -42,6 +55,20 @@ export class SpeedOutput {
   async save(context: common.Context): Promise<boolean> {
     if (this.closed) return false;
     this.close();
+    if (this.clipboard) {
+      const file = fs.openSync(this.temporary, fs.OpenMode.READ_ONLY);
+      try {
+        const source = image.createImageSource(file.fd);
+        try {
+          const pixels = await source.createPixelMap();
+          try {
+            const data = pasteboard.createData(pasteboard.MIMETYPE_PIXELMAP, pixels);
+            await pasteboard.getSystemPasteboard().setData(data);
+            return true;
+          } finally { await pixels.release(); }
+        } finally { await source.release(); }
+      } finally { fs.closeSync(file); }
+    }
     const uris = await new picker.DocumentViewPicker(context).save({ newFileNames: [this.name] });
     if (!uris.length) return false;
     if (uris[0] === this.source) throw new Error('请选择其他文件名，保留当前原文件');

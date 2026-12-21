@@ -4,25 +4,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mediabuds-open-smoke-'));
-function wav(file) {
-  const samples = 24000;
-  const output = Buffer.alloc(44 + samples * 2);
-  output.write('RIFF', 0);
-  output.writeUInt32LE(output.length - 8, 4);
-  output.write('WAVEfmt ', 8);
-  output.writeUInt32LE(16, 16);
-  output.writeUInt16LE(1, 20);
-  output.writeUInt16LE(1, 22);
-  output.writeUInt32LE(8000, 24);
-  output.writeUInt32LE(16000, 28);
-  output.writeUInt16LE(2, 32);
-  output.writeUInt16LE(16, 34);
-  output.write('data', 36);
-  output.writeUInt32LE(samples * 2, 40);
-  for (let index = 0; index < samples; index++)
-    output.writeInt16LE(Math.round(6000 * Math.sin(index * 2 * Math.PI * 440 / 8000)), 44 + index * 2);
-  fs.writeFileSync(file, output);
-}
+const { wav } = require('./audio-fixture');
 
 try {
   const first = path.join(root, 'first.wav');

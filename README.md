@@ -1,5 +1,7 @@
 # MediaBuds
 
+<img src="packages/ui/src/app-icon.png" alt="MediaBuds" width="76" height="76">
+
 English | [简体中文使用与构建指南](README.zh-CN.md)
 
 MediaBuds is a local media player and image viewer for Windows, Android, and HarmonyOS. You can browse a folder of photos, play an album with synchronized lyrics, or watch a video in a compact window. Your local library works offline. Bilibili playback requires an internet connection.
@@ -37,7 +39,7 @@ In **Settings → Video playback**, choose a default speed from 0.5× to 3×. En
 
 To move preferences to another installation, open **Settings → Backup & restore**. Choose a password (12–256 characters) or generate a key, save the credential separately, and export `MediaBuds-preferences.json`. On the destination device, choose the same method, enter the credential, import the file, and review the preview before restoring. Windows file associations require separate confirmation under **Default apps**.
 
-The [backup format](docs/portable-config.md) covers language, theme, video preferences, and default app selections. Transfer playlists separately as described below. No media, library history, or sign-in information is bundled.
+The [backup format](docs/portable-config.md) covers language, theme, video preferences, music playback order, equalizer levels, and default app selections. Transfer playlists separately as described below. No media, library history, or sign-in information is bundled.
 
 ## Organizing a library
 
@@ -74,7 +76,19 @@ On Windows, drag the video to move the compact window. A single click toggles pl
 
 ### Music and lyrics
 
-The audio view shows the current track, playback state, queue, and upcoming track. Playback stops at the end of the queue. In the Windows compact player, open **Queue · Lyrics** to see the queue and synchronized lyrics. Put a UTF-8 LRC file beside the song with the same base name, for example `song.mp3` and `song.lrc`.
+Select a track to preview it. Double-click to play it in compact mode. In the main window, the player reads embedded artwork, title, artist, album, year, and available format details. Click the cover to enlarge, copy, or save it. Open **More music tools** for song details, lyrics, and precise time navigation.
+
+| Task | How to do it |
+| --- | --- |
+| Change playback order | Choose **Play in order**, **Repeat all**, **Repeat one**, or **Shuffle**. Play in order stops after the final song. The Next button still wraps. Shuffle keeps a history so Previous can retrace your steps. |
+| Pick what plays next | Right-click or long-press another song in the current queue and choose **Play next** or **Add to Up Next**. The plus button also appends a song. Move a song to the top, remove it, or clear the temporary queue without editing the playlist. |
+| Find a track | In queues of seven or more songs, search by display name or filename. Use the target button to return to the current song. Large queues display 80 entries per page. Searching here leaves playback order alone. |
+| Follow lyrics | On Windows, place a UTF-8 LRC file beside the song, for example `song.mp3` and `song.lrc`. Embedded lyrics are used when no sidecar is found. **Load lyrics** accepts LRC or plain text files up to 1 MB for the current song. Click a timed line to seek and use − or + to adjust synchronization by half a second. Click the offset to reset it. |
+| Practice a passage | Click **A–B loop** to mark the start, then click again at least 0.3 seconds later to mark the end. Click the displayed interval to clear it. **Go to time** accepts seconds or a timestamp such as `1:02.5`. |
+| Adjust sound | The five-band equalizer includes Flat, Bass boost, Vocals, Rock, Classical, and Night. Each band allows ±12 dB of gain. Changes apply to local music playback and leave source and exported audio unchanged. |
+| Stop automatically | Select **Sleep timer** and choose the end of the song, a preset interval, or 1–1440 minutes. A timed pause follows track changes. Closing music cancels it. |
+
+The compact player keeps its original transport. Open **Queue · Lyrics** to expand it. Right-click or long-press for additional actions. **Settings → Music playback** shares the same playback mode and equalizer as the player. Changes persist locally and travel with preference backups. Up Next, A–B marks, sleep timers, and lyric timing adjustments are temporary.
 
 ### Saving audio or video at a different speed
 
@@ -83,6 +97,20 @@ Select a speed from 0.5× to 3×. On devices that support capture and encoding, 
 ### Photos and slideshows
 
 Choose fit-to-window or original size, zoom with the wheel or a pinch, and drag to pan. You can rotate images, enter full screen, browse adjacent images, or start a slideshow with a 3, 5, 8, or 12 second interval. In the Windows compact viewer, drag the title bar to move the window. Choose fit-to-window to recenter the image.
+
+Right-click the image, long-press on a touchscreen, or open **More image tools** in the main window. The menu pauses slideshow advances while you work.
+
+- **Copy image** (Ctrl+C) puts image pixels on the clipboard at their native resolution. Rotation, flips, and transparency are preserved. Dragging and zooming only change the view. **Save as PNG** (Ctrl+S) saves the same pixels.
+- **Crop & adjust** lets you drag a selection, resize it from the lower right, or enter coordinates in pixels. Choose an aspect ratio, adjust brightness, contrast, and saturation, then set an output width or height. The other dimension follows automatically. Undo and redo stay inside the editor.
+- Save a separate PNG, JPEG, or WebP copy when supported by the device. JPEG uses a white background. Pixel exports are still images without source metadata. On Windows, **Original file → Save original as…** retains the original bytes, including animation and metadata. Pick a new filename.
+- Choose **Browse thumbnails** for a paged overview. **Compare side by side** lets you pick two images, zoom and pan them together, and open the second image. Windows can also import images from the current directory into a new playlist on request.
+- **Image details** shows dimensions, a sampled RGB histogram, file size, and available camera and exposure data. Right-click a specific pixel to copy its hexadecimal color. Change the background to a checkerboard, white, or black to inspect transparency.
+- Windows also offers **Print image** and commands for copying the original file or path and opening its folder. Clipboard image support in receiving apps varies by platform.
+- A bitmap export supports up to 40 million pixels, a maximum side of 16,384 pixels, and a 64 MB encoded file. Crop or reduce large images before exporting.
+
+Right-click a local video or long-press its picture to copy or save the current frame, jump to a timestamp, or view video details. Snapshots use the video's decoded resolution. Streaming pages have their own controls.
+
+See the [feature research and platform notes](docs/media-tools.md) for design references, the logo source, and test coverage.
 
 ### Bilibili
 
@@ -94,7 +122,7 @@ Windows users can sign in through the official Bilibili page inside MediaBuds. T
 
 | Media | Recognized formats |
 | --- | --- |
-| Audio | MP3, M4A, AAC, WAV, FLAC, OGG, Opus, WMA, AIFF |
+| Audio | MP3, M4A, AAC, WAV, FLAC, OGG, Opus, WMA, AIFF, WEBA |
 | Video | MP4, M4V, MOV, WebM, MKV, AVI, WMV, FLV, MPEG, MPG, 3GP |
 | Images | JPEG, JPG, PNG, GIF, WebP, BMP, AVIF |
 
@@ -115,7 +143,7 @@ npm test
 npm start
 ```
 
-The test command runs the core and Electron tests and checks that the platform copies of the shared UI are current. Run `npm run smoke` for the Electron smoke tests.
+The test command runs the core and Electron tests and checks that the platform copies of the shared UI are current. Run `npm run smoke` for the Electron interface checks and `npm run smoke:file-open` for external opening, compact controls, timed lyrics, snapshots, cropping, and image comparisons.
 
 | Target | Additional tools | Build command | Output directory |
 | --- | --- | --- | --- |

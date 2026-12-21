@@ -1,12 +1,6 @@
 (() => {
   const t = window.i18n.text;
-  function formatTime(seconds) {
-    if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
-    const total = Math.floor(seconds);
-    const minutes = Math.floor(total / 60);
-    const rest = String(total % 60).padStart(2, '0');
-    return minutes >= 60 ? `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
-  }
+  const { formatTime } = window.mediaTools;
 
   window.createMediaTransport = (media, controls, { adjacent, notify, currentItem, speedExporter }) => {
     controls.append(document.getElementById('av-controls-template').content.cloneNode(true));

@@ -43,7 +43,7 @@ public final class SharedUiActivity extends Activity {
     private static final int PICK_FOLDER = 42;
     private static final int EXPORT_PLAYLIST = 43;
     private static final int IMPORT_PLAYLIST = 44;
-    private static final int EXPORT_SPEED = 45;
+    private static final int EXPORT_OUTPUT = 45;
     private WebView webView;
     private boolean onlinePlayback;
     private FrameLayout content;
@@ -53,13 +53,15 @@ public final class SharedUiActivity extends Activity {
     private JSONArray playlists;
     private int pendingImportId;
     private boolean pendingConfig;
+    private boolean pendingLyrics;
     private int pendingPlaylistId;
     private String pendingPlaylistPayload;
     private Uri pendingExternalUri;
-    private SpeedOutput speedOutput;
+    private MediaOutput mediaOutput;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        MediaOutput.expirePictures(getCacheDir());
         try { items = new JSONArray(getPreferences(MODE_PRIVATE).getString("library", "[]")); }
         catch (Exception ignored) { items = new JSONArray(); }
         try { playlists = new JSONArray(getPreferences(MODE_PRIVATE).getString("playlists", "[]")); }
@@ -293,41 +295,62 @@ public final class SharedUiActivity extends Activity {
                             reply(id, "https://mediabuds.local/media/" + key, null);
                             break;
                         }
-                        case "beginSpeedExport": {
-                            if (speedOutput != null) throw new IllegalStateException("正在保存倍速文件");
-                            JSONObject item = find(args.getString(0));
-                            if (item == null) throw new IllegalArgumentException("文件不存在");
-                            speedOutput = new SpeedOutput(getCacheDir(), item.getString("name"), Uri.parse(item.getString("uri")),
-                                    item.getString("kind"), args.getDouble(1), args.getString(2));
-                            reply(id, speedOutput.token, null);
-                            break;
-                        }
-                        case "appendSpeedExport": {
-                            if (speedOutput == null || !speedOutput.token.equals(args.optString(0)))
-                                throw new IllegalArgumentException("导出数据无效");
-                            speedOutput.append(args.getString(1));
+                        case "copyText": {
+                            String text = args.getString(0);
+                            if (text.isEmpty() || text.length() > 1024 * 1024)
+                                throw new IllegalArgumentException("文本为空或过长");
+                            android.content.ClipboardManager manager =
+                                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                            manager.setPrimaryClip(android.content.ClipData.newPlainText("MediaBuds", text));
                             reply(id, true, null);
                             break;
                         }
-                        case "finishSpeedExport": {
-                            if (speedOutput == null || !speedOutput.token.equals(args.optString(0))) {
+                        case "beginPicture":
+                        case "beginSpeedExport": {
+                            if (mediaOutput != null) throw new IllegalStateException("正在保存媒体文件");
+                            JSONObject item = find(args.getString(0));
+                            if (item == null) throw new IllegalArgumentException("文件不存在");
+                            if ("beginPicture".equals(request.getString("method")))
+                                mediaOutput = new MediaOutput(getCacheDir(), item.getString("name"), Uri.parse(item.getString("uri")),
+                                        args.getString(1), args.getString(2));
+                            else mediaOutput = new MediaOutput(getCacheDir(), item.getString("name"), Uri.parse(item.getString("uri")),
+                                    item.getString("kind"), args.getDouble(1), args.getString(2));
+                            reply(id, mediaOutput.token, null);
+                            break;
+                        }
+                        case "appendOutput": {
+                            if (mediaOutput == null || !mediaOutput.token.equals(args.optString(0)))
+                                throw new IllegalArgumentException("导出数据无效");
+                            mediaOutput.append(args.getString(1));
+                            reply(id, true, null);
+                            break;
+                        }
+                        case "finishOutput": {
+                            if (mediaOutput == null || !mediaOutput.token.equals(args.optString(0))) {
                                 reply(id, false, null);
                                 break;
                             }
                             if (!args.getBoolean(1)) {
-                                speedOutput.discard();
-                                speedOutput = null;
+                                mediaOutput.discard();
+                                mediaOutput = null;
                                 reply(id, false, null);
                                 break;
                             }
-                            if (speedOutput.pendingId != 0) throw new IllegalStateException("正在保存倍速文件");
-                            speedOutput.close();
-                            speedOutput.pendingId = id;
+                            if (mediaOutput.pendingId != 0) throw new IllegalStateException("正在保存媒体文件");
+                            mediaOutput.close();
+                            if (mediaOutput.clipboard) {
+                                try {
+                                    mediaOutput.copyPicture(SharedUiActivity.this);
+                                    reply(id, true, null);
+                                } finally { mediaOutput.discard(); mediaOutput = null; }
+                                break;
+                            }
+                            mediaOutput.pendingId = id;
                             Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
                             intent.addCategory(Intent.CATEGORY_OPENABLE);
-                            intent.setType(speedOutput.mime);
-                            intent.putExtra(Intent.EXTRA_TITLE, speedOutput.name);
-                            startActivityForResult(intent, EXPORT_SPEED);
+                            intent.setType(mediaOutput.mime);
+                            intent.putExtra(Intent.EXTRA_TITLE, mediaOutput.name);
+                            startActivityForResult(intent, EXPORT_OUTPUT);
                             break;
                         }
                         case "exportConfig":
@@ -347,8 +370,10 @@ public final class SharedUiActivity extends Activity {
                             startActivityForResult(intent, EXPORT_PLAYLIST);
                             break;
                         }
+                        case "importLyrics":
                         case "importConfig":
                         case "importPlaylistFile": {
+                            pendingLyrics = "importLyrics".equals(request.getString("method"));
                             pendingConfig = "importConfig".equals(request.getString("method"));
                             pendingPlaylistId = id;
                             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -423,8 +448,8 @@ public final class SharedUiActivity extends Activity {
     }
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == EXPORT_SPEED) {
-            saveSpeedOutput(resultCode == RESULT_OK && data != null ? data.getData() : null);
+        if (requestCode == EXPORT_OUTPUT) {
+            saveMediaOutput(resultCode == RESULT_OK && data != null ? data.getData() : null);
             return;
         }
         if (requestCode == EXPORT_PLAYLIST || requestCode == IMPORT_PLAYLIST) {
@@ -444,10 +469,11 @@ public final class SharedUiActivity extends Activity {
                         byte[] chunk = new byte[8192];
                         int count;
                         while ((count = input.read(chunk)) >= 0) {
+                            if (pendingLyrics && output.size() + count > 1024 * 1024) throw new IllegalArgumentException("歌词文件不能超过 1 MB");
                             if (output.size() + count > (pendingConfig ? 98304 : 4 * 1024 * 1024)) throw new IllegalArgumentException("播放列表文件过大");
                             output.write(chunk, 0, count);
                         }
-                        reply(pendingPlaylistId, new JSONObject(output.toString("UTF-8")), null);
+                        reply(pendingPlaylistId, pendingLyrics ? output.toString("UTF-8") : new JSONObject(output.toString("UTF-8")), null);
                     }
                 }
             } catch (Exception error) { reply(pendingPlaylistId, null, error); }
@@ -474,12 +500,12 @@ public final class SharedUiActivity extends Activity {
                         .put("selected", resultCode == RESULT_OK && data != null && data.getData() != null) : added, null);
         } catch (Exception error) { reply(pendingImportId, null, error); }
     }
-    private void saveSpeedOutput(Uri destination) {
-        SpeedOutput current = speedOutput;
+    private void saveMediaOutput(Uri destination) {
+        MediaOutput current = mediaOutput;
         if (current == null) return;
         if (destination == null || current.source.equals(destination)) {
             current.discard();
-            speedOutput = null;
+            mediaOutput = null;
             reply(current.pendingId, false, destination == null ? null : new IllegalArgumentException("请选择其他文件名，保留当前原文件"));
             return;
         }
@@ -487,18 +513,18 @@ public final class SharedUiActivity extends Activity {
             Exception failure = null;
             try (InputStream input = new java.io.FileInputStream(current.temporary);
                  java.io.OutputStream output = getContentResolver().openOutputStream(destination, "wt")) {
-                if (output == null) throw new java.io.IOException("无法写入倍速文件");
+                if (output == null) throw new java.io.IOException(current.picture ? "无法保存图片" : "无法写入倍速文件");
                 byte[] chunk = new byte[65536];
                 for (int length; (length = input.read(chunk)) != -1;) output.write(chunk, 0, length);
             } catch (Exception error) { failure = error; }
             finally { current.discard(); }
             Exception result = failure;
             runOnUiThread(() -> {
-                if (speedOutput != current) return;
-                speedOutput = null;
+                if (mediaOutput != current) return;
+                mediaOutput = null;
                 reply(current.pendingId, result == null, result);
             });
-        }, "MediaBuds-SpeedExport").start();
+        }, "MediaBuds-MediaExport").start();
     }
 
     private void cleanPlaylists() throws Exception {
@@ -603,13 +629,16 @@ public final class SharedUiActivity extends Activity {
             long start = 0;
             long end = size - 1;
             boolean partial = false;
+            String segment = url.getQueryParameter("segment");
+            if (segment != null) rangeHeader = "bytes=" + segment;
             if (rangeHeader != null) {
                 java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("bytes=(\\d+)-(\\d*)").matcher(rangeHeader);
                 if (!matcher.matches()) throw new IllegalArgumentException();
                 start = Long.parseLong(matcher.group(1));
                 if (!matcher.group(2).isEmpty()) end = Math.min(end, Long.parseLong(matcher.group(2)));
                 if (start >= size || end < start) throw new IllegalArgumentException();
-                partial = true;
+                if (segment != null && end - start >= 2 * 1024 * 1024) throw new IllegalArgumentException();
+                partial = segment == null;
             }
             InputStream input = getContentResolver().openInputStream(source);
             if (input == null) throw new IllegalArgumentException();
@@ -681,7 +710,7 @@ public final class SharedUiActivity extends Activity {
         });
     }
     @Override protected void onDestroy() {
-        if (speedOutput != null) { speedOutput.discard(); speedOutput = null; }
+        if (mediaOutput != null) { mediaOutput.discard(); mediaOutput = null; }
         if (webView != null) webView.destroy();
         super.onDestroy();
     }

@@ -8,7 +8,7 @@ const format = 'mediabuds.encrypted-preferences';
 const appId = 'cn.allarge.mediabuds';
 const key = 'desktop.preferences';
 const utf8 = new TextEncoder();
-const descriptions = {
+const originalDescriptions = {
   exportedWith: 'MediaBuds version',
   theme: 'Main window palette',
   language: 'Interface language',
@@ -16,6 +16,17 @@ const descriptions = {
   'features.video.remember': 'Remember speed changes made during playback',
   'features.defaultApps': 'Windows file extensions to review before applying, or null'
 };
+const descriptions = {
+  ...originalDescriptions,
+  'features.music.mode': 'Playback order in the music queue',
+  'features.music.bands': 'Five equalizer gains in dB, from low to high frequencies'
+};
+export const musicModes = ['sequence', 'repeat', 'one', 'shuffle'];
+export function validMusic(music) {
+  return music && typeof music === 'object' && Object.keys(music).length === 2 &&
+    musicModes.includes(music.mode) && Array.isArray(music.bands) && music.bands.length === 5 &&
+    music.bands.every(gain => Number.isInteger(gain) && gain >= -12 && gain <= 12);
+}
 export const rates = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
 function check(valid) {
@@ -31,16 +42,18 @@ export function validExtensions(value) {
 }
 function validate(data, hasTheme) {
   fields(data, ['appId', 'key', 'schemaVersion', 'config', 'supportedSchemaVersions', 'descriptions']);
-  check(data.appId === appId && data.key === key && data.schemaVersion === 1);
-  check(Array.isArray(data.supportedSchemaVersions) && data.supportedSchemaVersions.length === 1 &&
-    data.supportedSchemaVersions[0] === 1);
-  fields(data.descriptions, Object.keys(descriptions));
+  check(data.appId === appId && data.key === key && [1, 2].includes(data.schemaVersion));
+  const legacy = data.schemaVersion === 1;
+  check(Array.isArray(data.supportedSchemaVersions) && data.supportedSchemaVersions.length === data.schemaVersion &&
+    data.supportedSchemaVersions.every((version, index) => version === index + 1));
+  fields(data.descriptions, Object.keys(legacy ? originalDescriptions : descriptions));
   check(Object.values(data.descriptions).every(v => typeof v === 'string' && v.length <= 400));
   const c = data.config;
   fields(c, ['exportedWith', 'theme', 'language', 'features']);
   check(typeof c.exportedWith === 'string' && /^\d+\.\d+\.\d+([+-][a-z\d.-]+)?$/i.test(c.exportedWith) &&
     c.exportedWith.length <= 80 && hasTheme(c.theme) && ['en', 'zh-CN'].includes(c.language));
-  fields(c.features, ['video', 'defaultApps']);
+  fields(c.features, legacy ? ['video', 'defaultApps'] : ['video', 'music', 'defaultApps']);
+  if (!legacy) check(validMusic(c.features.music));
   const { video, defaultApps } = c.features;
   fields(video, ['rate', 'remember']);
   check(typeof video.remember === 'boolean' && rates.includes(video.rate));
@@ -76,7 +89,7 @@ async function derive(method, secret, salt) {
 const aad = method => utf8.encode(JSON.stringify([format, 1, 'file', method]));
 
 export async function seal(settings, method, secret, hasTheme) {
-  const data = { appId, key, schemaVersion: 1, supportedSchemaVersions: [1], descriptions,
+  const data = { appId, key, schemaVersion: 2, supportedSchemaVersions: [1, 2], descriptions,
     config: { exportedWith: APP_VERSION, ...settings } };
   validate(data, hasTheme);
   const raw = utf8.encode(JSON.stringify(data));
