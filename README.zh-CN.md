@@ -86,7 +86,9 @@ npm run build:android
 npm run build:harmony
 ```
 
-`npm run build:all` 顺序执行共享检查和三端构建。产物位于 `release/Windows/`、`release/Android/`、`release/HarmonyOS/`。Android 构建生成调试签名 APK；鸿蒙构建生成未签名 HAP，需要按目标设备要求签名后安装。
+发布前运行 `npm run test:all`，依次完成单元测试和三端界面同步检查（`npm test`）、桌面交互测试（`npm run smoke`）、文件打开与媒体功能测试（`npm run smoke:file-open`）。每次测试在 `.local-archive/` 下使用独立的临时目录，退出时自动清理。
+
+`npm run build:all` 先执行上述完整测试，通过后依次构建三端。测试失败会停止打包。移动端构建使用 `--no-daemon`，构建结束后释放相关进程。产物位于 `release/Windows/`、`release/Android/`、`release/HarmonyOS/`。Android 构建生成调试签名 APK；鸿蒙构建生成未签名 HAP，需要按目标设备要求签名后安装。
 
 Windows 安装向导可选择「仅为当前用户安装」或「为所有用户安装」，并可更改安装目录。首次安装默认选中当前用户。选择所有用户时，Windows 会在需要时请求管理员权限。
 

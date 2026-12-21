@@ -10,7 +10,7 @@ $hvigor = Join-Path $env:DEVECO_HOME 'tools/hvigor/bin/hvigorw.bat'
 Push-Location (Join-Path $root 'apps/harmony')
 try {
     & $ohpm install; if ($LASTEXITCODE -ne 0) { throw 'ohpm 安装失败' }
-    & $hvigor assembleHap --mode module -p module=entry@default -p product=default
+    & $hvigor assembleHap --mode module -p module=entry@default -p product=default --no-daemon
     if ($LASTEXITCODE -ne 0) { throw '鸿蒙构建失败' }
 } finally { Pop-Location }
 $destination = Join-Path $root 'release/HarmonyOS'

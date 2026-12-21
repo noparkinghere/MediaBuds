@@ -69,7 +69,7 @@ function createWindow() {
     show: !smoke, ...defaultWindowSize, minWidth: 320, minHeight: 300,
     frame: process.platform !== 'win32',
     backgroundColor: '#101318', title: 'MediaBuds', icon: path.join(__dirname, '..', 'assets', 'app.png'),
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: !externalOpenSmoke }
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: !smoke }
   });
   mainWindow = window;
   window.on('blur', () => { if (windowDrag?.window === window) windowDrag = null; });

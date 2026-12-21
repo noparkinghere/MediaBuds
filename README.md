@@ -143,7 +143,7 @@ npm test
 npm start
 ```
 
-The test command runs the core and Electron tests and checks that the platform copies of the shared UI are current. Run `npm run smoke` for the Electron interface checks and `npm run smoke:file-open` for external opening, compact controls, timed lyrics, snapshots, cropping, and image comparisons.
+Run `npm run test:all` before releasing. It runs the core and Electron tests and checks all three copies of the shared UI (`npm test`), verifies desktop interactions (`npm run smoke`), then checks system file opening, compact controls, timed lyrics, snapshots, cropping, and image comparisons (`npm run smoke:file-open`). Each run uses its own temporary directory under `.local-archive/` and removes it on exit.
 
 | Target | Additional tools | Build command | Output directory |
 | --- | --- | --- | --- |
@@ -151,7 +151,7 @@ The test command runs the core and Electron tests and checks that the platform c
 | Android | Android SDK and JDK 17 or later | `npm run build:android` | `release/Android/` |
 | HarmonyOS | DevEco Studio, its SDK, and Java on the PATH | `npm run build:harmony` | `release/HarmonyOS/` |
 
-Set `JAVA_HOME`, `ANDROID_HOME`, `DEVECO_HOME`, and `DEVECO_SDK_HOME` as needed for your installation. If HarmonyOS packaging fails with `spawn java ENOENT`, add the JDK bin directory to your PATH and verify that `java -version` works in the same terminal. If a running Hvigor daemon still uses the old environment, retry the Hvigor command with `--no-daemon`. With all toolchains installed, run `npm run build:all` to test and build each platform in sequence. Sign the unsigned HarmonyOS HAP for your device before installing it.
+Set `JAVA_HOME`, `ANDROID_HOME`, `DEVECO_HOME`, and `DEVECO_SDK_HOME` as needed for your installation. If HarmonyOS packaging fails with `spawn java ENOENT`, add the JDK bin directory to your PATH and verify that `java -version` works in the same terminal. With all toolchains installed, run `npm run build:all` to run the full test suite and then build each platform in sequence. A failed test stops packaging. The mobile build scripts use `--no-daemon` to release build processes after each run. Sign the unsigned HarmonyOS HAP for your device before installing it.
 
 ### Source layout
 

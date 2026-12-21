@@ -1,7 +1,7 @@
 {
   "name": "mediabuds-workspace",
   "private": true,
-  "version": "0.2.18",
+  "version": "0.2.19",
   "workspaces": [
     "apps/electron",
     "packages/*"
@@ -11,6 +11,7 @@
     "sync:ui": "node packages/ui/scripts/sync.js",
     "check:ui": "node packages/ui/scripts/sync.js --check",
     "test": "node --test packages/core/test/*.test.js apps/electron/test/*.test.js && npm run check:ui",
+    "test:all": "node scripts/test-all.js",
     "smoke": "npm run smoke --workspace @mediabuds/electron",
     "smoke:file-open": "node scripts/smoke-file-open.js",
     "dist:win": "npm run dist:win --workspace @mediabuds/electron",
