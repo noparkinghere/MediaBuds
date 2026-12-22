@@ -238,7 +238,6 @@ body.media-focus[data-media-kind="video"] .video-viewport {
   position: absolute;
   inset: 0;
 }
-body.media-focus[data-media-kind="video"] .video-view :is(video, .video-step-frame) { object-fit: cover; }
 body.custom-window.media-focus[data-media-kind="video"] .player-header { -webkit-app-region: no-drag; user-select: none; }
 body.media-focus[data-media-kind="video"] .player-header {
   position: absolute;
@@ -331,6 +330,12 @@ body.layout-mobile .online-queue-heading, body.layout-mobile .online-tools { pad
   body.custom-window .app-topbar, body.custom-window.media-focus:not(:fullscreen) .player-header { padding-right: 108px; }
   body.custom-window .theme-menu { right: 106px; }
   .header-right .icon-button { padding-inline: 4px; }
+}
+
+@media (max-width: 360px) {
+  .video-view .av-options { max-width: 100%; flex-wrap: wrap; gap: 2px; }
+  .video-view .av-options :is([data-action="mute"], [data-action="export-speed"], select) { padding-inline: 2px; }
+  .video-view .av-options input { width: 32px; margin-inline: 0; }
 }
 
 /* Compact playback keeps a neutral surface regardless of the library palette. */

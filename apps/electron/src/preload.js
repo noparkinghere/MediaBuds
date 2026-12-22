@@ -6,7 +6,7 @@ function call(method, ...args) { return ipcRenderer.invoke('mediabuds:' + method
 contextBridge.exposeInMainWorld('mediaBuds', {
   ...(process.platform === 'win32' && {
     showInFolder: id => call('showInFolder', id),
-    compactWindow: mode => call('compactWindow', mode),
+    compactWindow: (mode, size) => call('compactWindow', mode, size),
     windowAction: (action) => call('windowAction', action),
     videoWindowDrag: (phase, x, y) => ipcRenderer.send('mediabuds:videoWindowDrag', phase, x, y)
   }),

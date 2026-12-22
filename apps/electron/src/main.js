@@ -5,6 +5,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { Readable } = require('node:stream');
 const { MediaStore } = require('./store');
+const { windowArea, centeredBounds, fitVideoBounds } = require('./video-window');
 const { collectMedia } = require('./folder');
 const { mediaPathsFromArgs, planMediaWindows, windowPosition } = require('./external-open');
 const { createAssociationGuide } = require('./association-guide');
@@ -77,28 +78,22 @@ async function waitForLayout(window, layout) {
 }
 function createWindow(initial = null, opener = null) {
   const smoke = process.argv.includes('--smoke-test') || uiSmoke || externalOpenSmoke;
-  let bounds = defaultWindowSize;
-  if (initial?.kind === 'video') {
-    const origin = opener.isMinimized() ? opener.getNormalBounds() : opener.getBounds();
-    const area = screen.getDisplayMatching(origin).workArea;
-    const margin = Math.min(48, Math.floor(Math.min(area.width, area.height) * 0.06));
-    const target = {
-      x: origin.x, y: origin.y,
-      width: Math.min(defaultWindowSize.width, Math.max(320, area.width - margin)),
-      height: Math.min(defaultWindowSize.height, Math.max(300, area.height - margin))
-    };
-    const occupied = [...playerWindows].filter(peer => !peer.isDestroyed()).map(peer => peer.getBounds());
-    bounds = { ...target, ...windowPosition(area, target, initial.offset, occupied) };
-  }
+  const origin = opener && (opener.isMinimized() ? opener.getNormalBounds() : opener.getBounds());
+  const display = origin ? screen.getDisplayMatching(origin) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const area = windowArea(display);
+  // Keep even the temporary library window on the intended monitor while the
+  // renderer waits for video metadata. Cascade new players at their final size.
+  const bounds = centeredBounds(area, origin || area, defaultWindowSize);
   const window = new BrowserWindow({
-    show: !smoke && !initial, ...bounds, minWidth: 320, minHeight: 300,
+    show: !smoke && !initial, ...bounds, minWidth: Math.min(320, area.width), minHeight: Math.min(300, area.height),
     frame: process.platform !== 'win32',
     backgroundColor: '#101318', title: 'MediaBuds', icon: path.join(__dirname, '..', 'assets', 'app.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: !smoke }
   });
+  if (externalOpenSmoke && process.argv.includes('--smoke-video-fit')) window.webContents.setAudioMuted(true);
   playerWindows.add(window);
   mainWindow ??= window;
-  registerWindowActions(window, initial);
+  registerWindowActions(window, initial, bounds);
   window.on('focus', () => {
     // When single-window video playback is selected, reuse the last active
     // player. Already queued file requests still belong to their receiver.
@@ -516,7 +511,7 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
 
 // Bind privileged operations to the app's own top-level renderer. Every player has its
 // own dialog owner, compact bounds, web player, drag state and export job.
-function registerWindowActions(owner, initial) {
+function registerWindowActions(owner, initial, initialBounds) {
   const handle = (method, operation) => bindHandler(owner, method, operation);
   let windowDrag;
   const bilibili = createBilibili({ dialog, getWindow: () => owner });
@@ -596,12 +591,21 @@ function registerWindowActions(owner, initial) {
   handle('applyDefaults', extensions => associationGuide.apply(owner, extensions));
   handle('finishDefaults', () => associationGuide.finish());
   let savedWindow;
+  // At fractional DPI, getNormalBounds() can be a pixel larger than the
+  // requested size. Reapply our last request until the user moves or resizes.
+  let library = { requested: initialBounds, actual: owner.getNormalBounds() };
   let compactMode;
   const compactSizes = { image: [860, 580], audio: [520, 158], expanded: [520, 510] };
-  handle('compactWindow', mode => {
+  handle('compactWindow', (mode, size) => {
     const win = owner;
-    if (process.platform !== 'win32' || !win || mode === compactMode ||
-        (mode !== null && !Object.hasOwn(compactSizes, mode))) return;
+    if (process.platform !== 'win32' || win.isDestroyed()) return;
+    const video = mode === 'video';
+    if (!video && (mode === compactMode || (mode !== null && !Object.hasOwn(compactSizes, mode)))) return;
+    const bounds = win.isMinimized() ? win.getNormalBounds() : win.getBounds();
+    const display = screen.getDisplayMatching(bounds);
+    const area = windowArea(display);
+    const fitted = video && fitVideoBounds(display, bounds, size);
+    if (video && !fitted) return;
     const wasImage = compactMode === 'image';
     compactMode = mode;
     if (wasImage || mode === 'image') {
@@ -611,25 +615,35 @@ function registerWindowActions(owner, initial) {
     if (!mode) {
       if (!savedWindow) return;
       if (win.isMaximized()) win.unmaximize();
-      win.setMinimumSize(320, 300);
-      win.setBounds(savedWindow.bounds);
+      const restoreArea = windowArea(screen.getDisplayMatching(savedWindow.bounds));
+      win.setMinimumSize(Math.min(320, restoreArea.width), Math.min(300, restoreArea.height));
+      const requested = centeredBounds(restoreArea, savedWindow.bounds, savedWindow.bounds);
+      win.setBounds(requested);
+      library = { requested, actual: win.getNormalBounds() };
       if (savedWindow.maximized) win.maximize();
       savedWindow = null;
       return;
     }
-    const bounds = win.getBounds();
-    const area = screen.getDisplayMatching(bounds).workArea;
     const center = !savedWindow;
-    savedWindow ??= { bounds: win.getNormalBounds(), maximized: win.isMaximized() };
+    if (center) {
+      const normal = win.getNormalBounds();
+      const unchanged = ['x', 'y', 'width', 'height'].every(key => normal[key] === library.actual[key]);
+      savedWindow = { bounds: unchanged ? library.requested : normal, maximized: win.isMaximized() };
+    }
     if (win.isMaximized()) win.unmaximize();
-    win.setMinimumSize(360, mode === 'audio' ? 152 : 300);
-    const [w, h] = compactSizes[mode];
-    const width = Math.min(w, area.width);
-    const height = Math.min(h, area.height);
-    const position = (axis, size, length) => Math.round(Math.max(area[axis], Math.min(area[axis] + area[size] - length,
-      bounds[axis] + (center ? (bounds[size] - length) / 2 : 0))));
-    const target = { width, height, x: position('x', 'width', width), y: position('y', 'height', height) };
-    if (initial?.kind === 'image' && center && mode === 'image') {
+    win.setMinimumSize(Math.min(video ? 320 : 360, area.width), Math.min(mode === 'audio' ? 152 : 300, area.height));
+    let target = fitted;
+    if (video) {
+      windowDrag = null;
+    } else {
+      const [w, h] = compactSizes[mode];
+      const width = Math.min(w, area.width);
+      const height = Math.min(h, area.height);
+      const position = (axis, size, length) => Math.round(Math.max(area[axis], Math.min(area[axis] + area[size] - length,
+        bounds[axis] + (center ? (bounds[size] - length) / 2 : 0))));
+      target = { width, height, x: position('x', 'width', width), y: position('y', 'height', height) };
+    }
+    if (center && initial?.kind === mode) {
       const occupied = [...playerWindows].filter(peer => peer !== win && !peer.isDestroyed()).map(peer => peer.getBounds());
       Object.assign(target, windowPosition(area, target, initial.offset, occupied));
     }
@@ -654,17 +668,6 @@ function registerWindowActions(owner, initial) {
       if (window.isMaximized()) window.unmaximize();
       else window.maximize();
     } else if (action === 'close') window.close();
-    else if (action === 'reset-video') {
-      windowDrag = null;
-      if (window.isMaximized()) window.unmaximize();
-      const bounds = window.getBounds();
-      const area = screen.getDisplayMatching(bounds).workArea;
-      const width = Math.min(defaultWindowSize.width, area.width);
-      const height = Math.min(defaultWindowSize.height, area.height);
-      window.setBounds({ width, height,
-        x: Math.max(area.x, Math.min(bounds.x, area.x + area.width - width)),
-        y: Math.max(area.y, Math.min(bounds.y, area.y + area.height - height)) });
-    }
   });
   owner.webContents.ipc.on('mediabuds:videoWindowDrag', (event, phase, x, y) => {
     const window = owner;

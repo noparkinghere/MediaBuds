@@ -152,7 +152,18 @@
       if (!root.hidden && event.target.closest('.player-header, .video-view .av-controls, .window-controls'))
         queueMicrotask(showControls);
     });
+    let fitOnExit = false;
+    function fitWindow() {
+      if (!actions.api.compactWindow || root.hidden || !document.body.classList.contains('media-focus') ||
+          !video.videoWidth || !video.videoHeight) return;
+      // A different clip may be selected while the OS owns the fullscreen bounds.
+      fitOnExit = Boolean(document.fullscreenElement);
+      if (!fitOnExit) actions.api.compactWindow('video', { width: video.videoWidth, height: video.videoHeight })
+        .catch(error => actions.notify(error.message));
+    }
+    video.addEventListener('loadedmetadata', fitWindow);
     document.addEventListener('fullscreenchange', () => {
+      if (!document.fullscreenElement && fitOnExit) fitWindow();
       const label = document.fullscreenElement ? t('退出全屏') : t('全屏');
       fullscreen.title = label;
       fullscreen.setAttribute('aria-label', label);
@@ -212,7 +223,7 @@
 
     return {
       ...transport,
-      showControls,
+      showControls, fitWindow,
       load(url, { autoplay }) {
         transport.load(url);
         if (!autoplay) video.addEventListener('loadedmetadata', () => {
@@ -221,6 +232,7 @@
       },
       clear() {
         frames.cancel();
+        fitOnExit = false;
         resumeAfterHelp = false;
         if (help.open) help.close();
         endDrag();

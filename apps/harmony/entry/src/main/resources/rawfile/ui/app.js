@@ -87,17 +87,21 @@
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
       if (activeView !== views.video) return;
-      setFocused(true);
-      await api.windowAction?.('reset-video');
+      setFocused(true, { refit: true });
     } catch (error) { notify(error.message); }
   }
-  function setFocused(value) {
+  function setFocused(value, { refit = false } = {}) {
+    const entering = value && !focused;
     focused = value;
     const kind = value ? selected?.kind : null;
     if (kind !== 'audio') views.audio.collapse();
-    api.compactWindow?.(kind === 'image' ? 'image' : kind === 'audio' ?
-      (views.audio.expanded() ? 'expanded' : 'audio') : null).catch(error => notify(error.message));
     document.body.classList.toggle('media-focus', value);
+    if (kind === 'video') {
+      if (entering || refit) views.video.fitWindow();
+    } else {
+      api.compactWindow?.(kind === 'image' ? 'image' : kind === 'audio' ?
+        (views.audio.expanded() ? 'expanded' : 'audio') : null).catch(error => notify(error.message));
+    }
     if (value) {
       document.body.classList.remove('library-open');
       document.body.classList.add('library-collapsed');

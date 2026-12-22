@@ -1,7 +1,6 @@
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const { screen } = require('electron');
 
 async function waitFor(window, condition, message) {
   for (let attempt = 0; attempt < 80; attempt++) {
@@ -31,8 +30,8 @@ async function waitForView(window, filePath, kind) {
   })()`, `播放器未打开系统传入的文件：${name}`);
 }
 
-function openInExistingInstance(app, target) {
-  const args = app.isPackaged ? [target] : [app.getAppPath(), target];
+function openInExistingInstance(app, ...targets) {
+  const args = app.isPackaged ? targets : [app.getAppPath(), ...targets];
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, args, { windowsHide: true, stdio: 'ignore', env: process.env });
     child.once('error', reject);
@@ -40,11 +39,11 @@ function openInExistingInstance(app, target) {
   });
 }
 
-async function recordVideo(window, target) {
+async function recordVideo(window, target, width = 160, height = 90, borders = false) {
   const bytes = await window.webContents.executeJavaScript(`(async () => {
     const canvas = document.createElement('canvas');
-    canvas.width = 160;
-    canvas.height = 90;
+    canvas.width = ${width};
+    canvas.height = ${height};
     const context = canvas.getContext('2d');
     const stream = canvas.captureStream(20);
     const recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp8' });
@@ -58,7 +57,18 @@ async function recordVideo(window, target) {
     recorder.start();
     const timer = setInterval(() => {
       context.fillStyle = frame++ % 2 ? '#236e67' : '#347e93';
-      context.fillRect(0, 0, 160, 90);
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      if (${borders}) {
+        const { width: w, height: h } = canvas;
+        context.fillStyle = '#ef3622';
+        context.fillRect(0, 0, w, h * .08);
+        context.fillStyle = '#38eb43';
+        context.fillRect(0, h * .92, w, h * .08);
+        context.fillStyle = '#174ae9';
+        context.fillRect(0, 0, w * .08, h);
+        context.fillStyle = '#f4e631';
+        context.fillRect(w * .92, 0, w * .08, h);
+      }
     }, 50);
     await new Promise(resolve => setTimeout(resolve, 4400));
     clearInterval(timer);
@@ -67,6 +77,7 @@ async function recordVideo(window, target) {
     for (const track of stream.getTracks()) track.stop();
     return [...new Uint8Array(await new Blob(chunks).arrayBuffer())];
   })()`);
+  if (bytes.length < 500) throw new Error('No recorded frames');
   fs.writeFileSync(target, Buffer.from(bytes));
 }
 
@@ -93,7 +104,7 @@ function pressVideoKey(window, code, key = '', shiftKey = false) {
 async function verifyVideoShortcuts(window) {
   const before = window.getBounds();
   const x = 180;
-  const y = 220;
+  const y = Math.min(220, Math.round(before.height * 0.4));
   window.webContents.focus();
   const send = (type, dx = 0, dy = 0, origin = before) => window.webContents.sendInputEvent({
     type, x: x + dx, y: y + dy, globalX: origin.x + x + dx, globalY: origin.y + y + dy,
@@ -201,9 +212,8 @@ async function verifyVideoShortcuts(window) {
   if (result) throw new Error(`视频快捷键无效：${result}`);
   await waitFor(window, 'window.mediaBuds.getPlaylists().then(lists => lists.find(list => list.id === "favorites").mediaIds.length === 1)', 'E 键收藏失败');
   window.setSize(1000, 600);
-  const area = screen.getDisplayMatching(window.getBounds()).workArea;
   await pressVideoKey(window, 'KeyR', 'r');
-  await waitFor(window, `innerWidth === ${Math.min(1240, area.width)} && innerHeight === ${Math.min(800, area.height)} &&
+  await waitFor(window, `innerWidth === ${before.width} && innerHeight === ${before.height} &&
     (() => { const video = document.querySelector('#video'); return video.volume === 1 && video.playbackRate === 1 &&
       !video.muted && !video.style.transform && video.paused && Math.abs(video.currentTime - 1) < 0.1; })()`, 'R 键未复位窗口和播放参数');
 }
@@ -263,6 +273,9 @@ async function verifySpeedExport(window, kind, filePath) {
 }
 
 async function runExternalOpenSmoke({ app, window, firstPath }) {
+  if (process.argv.includes('--smoke-video-fit')) return require('./smoke-video-fit')({
+    app, window, firstPath, waitFor, waitForView, pressVideoKey, recordVideo, openInExistingInstance
+  });
   if (!firstPath) throw new Error('缺少首次启动测试文件');
   if (firstPath.endsWith('.mp4')) return require('./smoke-video-windows')({
     app, window, firstPath, waitFor, waitForView, openInExistingInstance

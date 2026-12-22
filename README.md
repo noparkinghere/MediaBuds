@@ -53,7 +53,9 @@ To reuse a playlist, export it as a `.mbplaylist` file. On the destination devic
 
 ### Video
 
-Compact mode fills the window while preserving the video aspect ratio. If the window and video have different proportions, the edges may be cropped. Switch to the main window to see the entire frame. The filename and controls fade after two seconds, even when paused. Move the pointer or tap the video to bring them back.
+The player shows the entire video frame at its original aspect ratio. In full screen or after a manual resize, you may see space beside or above the picture. The filename and controls fade after two seconds in compact mode, even when paused. Move the pointer or tap the video to bring them back.
+
+On Windows, opening a local video in compact mode sizes the window to the video and the current display. Oversized clips scale down to fit above the taskbar. The player accounts for display scaling and keeps very small clips large enough to use the controls. Switching between portrait and landscape clips fits the new frame. Returning to the main window restores its previous size and position.
 
 On Windows, drag the video to move the compact window. A single click toggles playback and a double-click toggles full screen. Scroll to change the volume by ten percentage points per step. Hold Ctrl while scrolling to zoom around the pointer.
 
@@ -78,7 +80,7 @@ Open a second video from File Explorer while the first is playing. Each video pl
 | 0 / 1 / 2 | Set speed to 0.5×, 1×, or 2× respectively |
 | M | Toggle mute |
 | E | Add to Favorites |
-| R | Reset volume, speed, zoom, and window size while keeping the current position |
+| R | Reset volume, speed and zoom, and fit the window to the video without losing your place |
 | H | Show or dismiss shortcut help in the Windows compact player |
 
 For precise review, right-click or long-press the video and select **Previous frame** or **Next frame**. Press Space to resume. Copying or saving a still uses the displayed frame. Frame stepping depends on the local file's timestamps and the device's decoding support. Embedded online players use their own controls.

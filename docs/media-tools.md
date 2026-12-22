@@ -25,7 +25,10 @@
 - 封面、歌曲标签和内嵌歌词由 [music-metadata](https://github.com/Borewit/music-metadata) 在本机读取。同时识别部分编码器写入 MP3 自定义文本帧和 WebA 音轨标签的歌词。每首歌按 128 KiB 分段，累计最多读取 8 MiB，切歌会取消未完成的读取。超过 6 MiB 的封面会跳过。图片信息使用 [exifr](https://github.com/MikeKovarik/exifr) 读取开头最多 2 MiB 的常用拍摄字段，不展示定位信息。标签缺失或格式不支持时，仍可用文件名浏览和播放。
 - 复读、定时以及歌词时间校准属于当前会话。播放顺序和五段均衡器属于可迁移的用户偏好，格式细节见[配置说明](portable-config.md)。
 
-## 视频多开与逐帧查看
+## 视频窗口与逐帧查看
+
+- Windows 极简窗口使用播放器读出的显示宽高，按当前显示器的缩放比例换算窗口尺寸，再将两边同时限制在可用区域内。窗口与画面的比例不同时，视频和逐帧查看的静态画面都完整居中显示。用户仍可以按住 Ctrl 滚动滚轮放大局部。
+- 运行 `node scripts/smoke-file-open.js --fit-only` 可生成带四色边框的横竖视频，检查实际边缘像素、缩放、全屏切换和主窗口恢复。运行 `node scripts/smoke-file-open.js --fit-pair "portrait.mp4" "landscape.mp4"` 可用已有样片做同样检查，路径顺序为竖屏、横屏。可附加 `--force-device-scale-factor=1.5` 模拟 150% 显示缩放。
 
 - Windows 使用同一媒体库和多个独立播放器。设置中的视频多开开关控制后续文件打开请求，各窗口共享此偏好。关闭开关不清空其他窗口的播放状态。图片多开继续独立工作。
 - 仅在请求逐帧查看时加载 [Mediabunny](https://mediabunny.dev/guide/media-sinks) 和视频索引。使用分段读取和显示时间戳查找相邻帧，逐帧查看与播放倍速相互独立。MP4、MOV、WebM 和 Matroska 优先读取容器时间表。设备返回了不同画面时，再解码目标帧供显示、复制及保存。其他可播放格式尝试从播放器读取画面时间戳。
