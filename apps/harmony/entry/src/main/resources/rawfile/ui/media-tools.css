@@ -10,7 +10,7 @@
 #item-menu .menu-divider { margin-top: 4px; border-top: 1px solid var(--border); }
 #item-menu button span { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 #item-menu button:focus-visible { outline-offset: -2px; background: var(--hover); }
-.media-focus #photo-tools { display: none; }
+.media-focus #photo-tools, .media-focus #photo-edit { display: none; }
 .topbar-icon, .welcome-orbit { background: #f2faff; }
 .photo-viewport[data-background="white"] { background: #fff; }
 .photo-viewport[data-background="black"] { background: #000; }
@@ -57,8 +57,8 @@ dialog.media-tool::backdrop { background: #060b15a8; }
 .compare-pair section { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
 .compare-viewport { flex: 1; min-height: 0; touch-action: none; cursor: grab; overflow: hidden; border-radius: 8px; }
 .compare-viewport img { display: block; width: 100%; height: 100%; object-fit: contain; user-select: none; }
-.picture-editor .tool-body { grid-template-columns: minmax(0, 1fr) 260px; }
-.editor-preview { display: grid; place-items: center; overflow: hidden; border-radius: 8px; background: #14191f; }
+.picture-editor .tool-body { grid-template-columns: minmax(0, 1fr) minmax(264px, 27%); overflow: hidden; }
+.editor-preview { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; overflow: hidden; border-radius: 8px; background: #14191f; }
 .editor-stage { position: relative; overflow: hidden; touch-action: none; cursor: crosshair; user-select: none; }
 .editor-stage canvas { width: 100%; height: 100%; display: block; }
 .crop-frame {
@@ -77,6 +77,58 @@ dialog.media-tool::backdrop { background: #060b15a8; }
 .tone-slider input { width: 100%; min-width: 0; margin: 0; accent-color: var(--accent); }
 .tone-slider output { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
 .tool-tip { color: var(--muted); line-height: 1.5; margin: 0; font-size: 12px; }
+.mark-overlay { position: absolute; inset: 0; pointer-events: none; }
+.editor-stage:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.editor-stage[data-mark="select"] { cursor: move; }
+.editor-stage[data-mark="text"] { cursor: text; }
+.picture-editor:is([data-section="export"], [data-section="adjust"]) .editor-stage { cursor: default; }
+.picture-editor:not([data-section="crop"]) .crop-frame {
+  border: none; background: none; pointer-events: none; box-shadow: 0 0 0 200vmax #04070da6;
+}
+.picture-editor:not([data-section="crop"]) .crop-handle, .picture-editor [hidden] { display: none !important; }
+.editor-sidebar { display: flex; flex-direction: column; min-height: 0; min-width: 0; gap: 14px; }
+.editor-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; }
+.picture-editor .editor-tabs button, .picture-editor .mark-tools button { font-size: 12px; padding: 6px 2px; }
+.editor-tabs button[aria-selected="true"], .mark-tools button[aria-pressed="true"] {
+  border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--panel)); font-weight: 650;
+}
+.editor-panel { flex: 1; min-height: 0; }
+.editor-panel > * { flex-shrink: 0; }
+.editor-panel .editor-pair button { padding-inline: 4px; }
+.mark-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.mark-tools button { display: grid; gap: 3px; justify-items: center; align-content: center; }
+.mark-tools svg {
+  width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.7;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.mark-colors { display: flex; align-items: center; justify-content: space-between; gap: 5px; padding: 4px; }
+.picture-editor .mark-colors button, .mark-colors input.mark-picker[type="color"] {
+  min-height: 0; width: 24px; height: auto; aspect-ratio: 1; padding: 0; cursor: pointer;
+}
+.picture-editor .mark-colors button, .mark-colors button:hover { background: var(--mark-color); border-radius: 50%; }
+.mark-colors button[aria-pressed="true"], .mark-colors button:hover { outline: 2px solid var(--text); outline-offset: 2px; }
+.mark-colors input.mark-picker[type="color"] { padding: 1px 2px; }
+.mark-text {
+  display: block; width: 100%; color: var(--text); background: var(--input); border: 1px solid var(--border);
+  font: inherit; line-height: 1.45; border-radius: 8px; padding: 8px; resize: vertical; user-select: text;
+}
+.editor-panel label.mark-check { grid-template-columns: auto 1fr; align-items: center; cursor: pointer; }
+.editor-panel .mark-check input[type="checkbox"] { min-height: 0; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.editor-panel .tone-slider { grid-template-columns: minmax(56px, auto) minmax(0, 1fr) 52px; }
+.discard-editor { width: 465px; }
+.discard-editor p { margin: 0; line-height: 1.6; }
+@media (max-height: 640px), (max-width: 660px) {
+  .editor-sidebar, .editor-panel { gap: 8px; }
+  .mark-tools { gap: 4px; }
+  .picture-editor .mark-tools button { display: flex; align-items: center; justify-content: center; }
+  .mark-tools svg { width: 15px; height: 15px; }
+}
+@media (max-width: 560px) {
+  .picture-editor > footer { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .picture-editor > footer .tool-status { grid-column: span 6; }
+  .picture-editor > footer button { grid-column: span 2; }
+  .picture-editor > footer button:nth-last-child(-n+2) { grid-column: span 3; font-size: 12px; padding-inline: 2px; }
+}
 @media (max-width: 660px) {
   .compare-pair, .picture-editor .tool-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .media-tool > header, .media-tool > footer, .media-tool .tool-body { padding: 10px; }

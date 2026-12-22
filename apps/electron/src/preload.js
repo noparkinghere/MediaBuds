@@ -25,6 +25,14 @@ contextBridge.exposeInMainWorld('mediaBuds', {
   appendSpeedExport: (token, chunk) => call('appendSpeedExport', token, chunk),
   finishSpeedExport: (token, keep) => call('finishSpeedExport', token, keep),
   list: () => call('list'),
+  openPhotos: (ids, listId) => call('openPhotos', ids, listId),
+  initialPhoto: () => call('initialPhoto'),
+  editingPhoto: id => call('editingPhoto', id),
+  onLibraryChange: callback => {
+    const listener = () => callback();
+    ipcRenderer.on('mediabuds:library-changed', listener);
+    return () => ipcRenderer.removeListener('mediabuds:library-changed', listener);
+  },
   takePendingOpen: () => call('takePendingOpen'),
   onExternalOpen: (callback) => {
     const listener = () => callback();

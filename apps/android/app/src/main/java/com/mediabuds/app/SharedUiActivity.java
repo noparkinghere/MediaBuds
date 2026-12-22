@@ -691,6 +691,11 @@ public final class SharedUiActivity extends Activity {
                         document.getElementById('dialog-cancel').click();
                         return true;
                     }
+                    const tools = document.querySelectorAll('dialog.media-tool[open]');
+                    if (tools.length) {
+                        tools[tools.length - 1].querySelector('.tool-close').click();
+                        return true;
+                    }
                     const services = document.getElementById('online-services');
                     if (services.open) { services.close(); return true; }
                     const exportDialog = document.getElementById('speed-export');

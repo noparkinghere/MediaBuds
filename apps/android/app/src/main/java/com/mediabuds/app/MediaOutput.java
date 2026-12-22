@@ -40,7 +40,7 @@ final class MediaOutput {
         picture = true;
         clipboard = "copy".equals(action);
         if (!(clipboard && "png".equals(extension) || "save".equals(action) &&
-                java.util.Arrays.asList("png", "jpg", "webp").contains(extension)))
+                java.util.Arrays.asList("png", "jpg", "webp", "bmp").contains(extension)))
             throw new IllegalArgumentException("图片格式不匹配");
         this.source = source;
         String base = title.replaceFirst("\\.[^.]*$", "").replaceAll("[\\\\/:*?\"<>|]", "_");

@@ -24,3 +24,16 @@ test('the installer and default-app guide cover the same media extensions', () =
   const registered = [...installer.matchAll(/^\s*!insertmacro \$\{OP\} "([a-z0-9]+)"/gm)].map((match) => match[1]);
   assert.deepEqual(registered.sort(), Object.values(mediaExtensions).flat().sort());
 });
+
+test('the assisted installer offers a checked, user-controlled desktop shortcut', () => {
+  const { nsis } = require('../package.json').build;
+  assert.equal(nsis.oneClick, false);
+  assert.equal(nsis.createDesktopShortcut, 'always');
+  const installer = fs.readFileSync(path.join(__dirname, '..', nsis.include), 'utf8');
+  assert.match(installer, /!macro customPageAfterChangeDir\b/);
+  assert.match(installer, /StrCpy \$mbDesktopChoice \$\{BST_CHECKED\}/);
+  assert.match(installer, /NSD_SetState\} \$mbDesktopBox \$mbDesktopChoice/);
+  assert.match(installer, /NSD_GetState\} \$mbDesktopBox \$mbDesktopChoice/);
+  assert.match(installer, /!define \/redef isNoDesktopShortcut "\$mbDesktopChoice == 0"/);
+  assert.ok(installer.includes('创建桌面快捷方式') && installer.includes('Create a desktop shortcut'));
+});

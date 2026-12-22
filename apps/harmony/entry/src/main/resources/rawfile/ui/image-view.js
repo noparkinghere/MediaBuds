@@ -108,6 +108,7 @@
       }
     });
     actions.bindContextMenu(viewport, event => tools.menu(event));
+    root.querySelector('#photo-edit').addEventListener('click', () => tools.edit());
     const more = root.querySelector('#photo-tools');
     more.addEventListener('click', () => mediaTools.menuFor(more, actions, tools.menu()));
     photo.addEventListener('load', draw);
@@ -187,7 +188,7 @@
       document.addEventListener(name, () => { if (!root.hidden) showControls(); });
     return {
       showControls,
-      command: tools.command,
+      command: tools.command, gallery: tools.gallery,
       load(url) { photo.src = url; showControls(); },
       setTitle(name) { photo.alt = name; },
       clear() {

@@ -26,6 +26,7 @@
   let activeList = 'default';
   let initialRefresh = true;
   let queueListId = 'all';
+  let photoGroup = null;
   let selected = null;
   let filter = 'all';
   let mediaExpanded = true;
@@ -44,6 +45,7 @@
   const speedExporter = window.createSpeedExporter(api, notify);
   const actions = { adjacent, fullscreen: toggleFullscreen, notify, speedExporter,
     api, bindContextMenu, showMenu, locationActions, queueItems, mediaTitle,
+    openPhoto: id => api.openPhotos([id], queueListId),
     isCurrent: id => selected?.id === id, pick: id => select(id),
     lyrics: api.lyrics, playTrack: (id, rewind = false) => select(id, { autoplay: true, rewind }),
     async importSiblings(id) {
@@ -51,6 +53,7 @@
       await refresh();
       if (selected?.id !== id || !items?.length) return;
       items.sort((a, b) => nameSort.compare(a.name, b.name));
+      photoGroup = null;
       await addImportedList(items, [], 'folder', id);
       notify(i18n.en ? 'Photos in folder: ' + items.length : '同目录图片共 ' + items.length + ' 张');
     },
@@ -120,6 +123,7 @@
     activeView = null;
     selected = null;
     queueListId = 'all';
+    photoGroup = null;
     showView();
     setFocused(false);
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -132,6 +136,7 @@
     const kind = activeView === views.online ? 'online' : selected?.kind || '';
     for (const view of Object.keys(views)) $(`${view}-view`).hidden = kind !== view;
     document.body.dataset.mediaKind = kind;
+    if (kind !== 'image') document.title = 'MediaBuds';
     $('stage').parentElement.classList.toggle('hidden', Boolean(kind));
     for (const id of ['close-current', 'favorite-button', 'add-to-list'])
       $(id).classList.toggle('hidden', !selected);
@@ -177,6 +182,10 @@
     if (selected) setFocused(enter);
   }
   function queueItems() {
+    if (photoGroup?.includes(selected?.id)) {
+      const byId = new Map(records.map(item => [item.id, item]));
+      return photoGroup.map(id => byId.get(id)).filter(item => item?.kind === 'image');
+    }
     const items = queueListId === 'all' ? visibleRecords() : treeSorted(listItems(listFor(queueListId)));
     return items.filter((item) => item.kind === selected?.kind);
   }
@@ -186,6 +195,7 @@
     const queue = queueItems();
     const index = queue.findIndex((item) => item.id === selected.id);
     const name = mediaTitle(selected);
+    if (selected.kind === 'image') document.title = name + ' · MediaBuds';
     $('track-title').textContent = name;
     $('track-title').title = name;
     activeView.setTitle?.(name);
@@ -456,7 +466,9 @@
       detail.textContent = `${item.kind === 'video' ? t('视频') : item.kind === 'image' ? t('图片') : t('音频')} · ${sizeLabel(item.size)}`;
       copy.append(title, detail);
       button.append(icon, copy);
-      button.addEventListener('click', () => {
+      button.addEventListener('click', event => {
+        if (openModifiedPhoto(event, item, 'all')) return;
+        photoGroup = null;
         queueListId = 'all';
         const now = performance.now();
         const key = `all:${item.id}`;
@@ -514,7 +526,9 @@
         const name = document.createElement('span');
         name.textContent = item.name;
         button.append(icon, name);
-        button.addEventListener('click', () => {
+        button.addEventListener('click', event => {
+          if (openModifiedPhoto(event, item, list.id)) return;
+          photoGroup = null;
           queueListId = list.id;
           const now = performance.now();
           const key = `${list.id}:${item.id}`;
@@ -587,6 +601,31 @@
     updateViewQueue();
     renderPlaylists(); renderList(); renderTree(); updateFavoriteButton();
   }
+  // The existing click and arrow gestures browse in place. A new file-open request
+  // must not change an image that is already being viewed or edited.
+  async function openImported(added, external) {
+    const first = added[0];
+    const photos = added.filter(item => item.kind === 'image');
+    const keep = api.openPhotos && selected?.kind === 'image' && first.kind === 'image';
+    if (!keep) {
+      const editor = document.querySelector('dialog.picture-editor[open]');
+      if (editor) await new Promise(resolve => editor.addEventListener('close', resolve, { once: true }));
+      if (!api.openPhotos && first.kind === 'image') {
+        // Mobile shells share a single WebView. Keep the open photos in order.
+        const prior = selected?.kind === 'image' ? photoGroup || [selected.id] : [];
+        photoGroup = [...new Set([...prior, ...photos.map(item => item.id)])];
+        if (photoGroup.length < 2) photoGroup = null;
+      } else photoGroup = null;
+      if (external && settings.open) settings.close();
+      queueListId = 'default';
+      const focus = external || added.length === 1 || first.kind === 'video';
+      await select(first.id, { autoplay: focus && first.kind !== 'image', focus });
+    }
+    if (api.openPhotos) {
+      const ids = photos.filter(item => keep || first.id !== item.id).map(item => item.id);
+      if (ids.length) await api.openPhotos(ids, 'default');
+    }
+  }
   async function importFiles() {
     try {
       const added = await api.importFiles();
@@ -595,11 +634,9 @@
         await addToDefault(added);
         activeList = 'default';
         expandedListIds.add('default');
-        queueListId = 'default';
         setMediaExpanded(false);
         await savePlaylists();
-        const open = added.length === 1 || added[0].kind === 'video';
-        await select(added[0].id, { autoplay: open && added[0].kind !== 'image', focus: open });
+        await openImported(added, false);
         notify((i18n.en ? `Files imported: ${added.length}` : `已导入 ${added.length} 个文件`));
       }
     } catch (error) { notify(error.message || String(error)); }
@@ -799,11 +836,23 @@
       ? [{ label: t('打开文件所在位置'), run: () => api.showInFolder(id) }]
       : [];
   }
+  function openModifiedPhoto(event, item, listId) {
+    if (!api.openPhotos || item.kind !== 'image' || !(event.ctrlKey || event.metaKey)) return false;
+    lastPlaylistClick = null;
+    api.openPhotos([item.id], listId).catch(error => notify(error.message));
+    return true;
+  }
+  function photoActions(item, listId) {
+    return api.openPhotos && item.kind === 'image' ? [
+      { label: t('在新窗口打开'), hint: t('Ctrl + 单击'), run: () => api.openPhotos([item.id], listId) }
+    ] : [];
+  }
   function fileActions(listId, mediaId) {
     const list = listFor(listId);
     const item = records.find((record) => record.id === mediaId);
     if (!list || !item) return [];
     return [
+      ...photoActions(item, listId),
       ...locationActions(mediaId),
       ...views.audio.queueActions(item),
       { label: t('重命名文件'), run: () => renameFile(listId, mediaId) },
@@ -823,6 +872,7 @@
   }
   function libraryActions(item) {
     return [
+      ...photoActions(item, 'all'),
       ...locationActions(item.id),
       ...views.audio.queueActions(item),
       { label: t('加入当前播放列表'), run: async () => {
@@ -893,7 +943,6 @@
   async function removeItem(item) {
     if (!await ask(t('移出媒体库'), (i18n.en ? `Remove “${item.name}” from your library? The original file will stay on disk.` : `从媒体库移除「${item.name}」？原始文件不会被删除。`))) return;
     try {
-      if (selected?.id === item.id) closeCurrent();
       await api.remove(item.id);
       await refresh();
     } catch (error) { notify(error.message || String(error)); }
@@ -1095,7 +1144,14 @@
   });
   addEventListener('resize', updateLayout);
   updateLayout();
-  const ready = refresh();
+  const ready = refresh().then(async () => {
+    const initial = await api.initialPhoto?.();
+    if (!initial) return;
+    queueListId = listFor(initial.listId)?.mediaIds.includes(initial.id) ? initial.listId : 'all';
+    photoGroup = initial.group;
+    await select(initial.id, { focus: true });
+    if (photoGroup && selected) views.image.gallery();
+  });
   let externalOpen = Promise.resolve();
   function scheduleExternalOpen() {
     if (typeof api.takePendingOpen !== 'function') return;
@@ -1103,14 +1159,26 @@
       await ready;
       const added = await api.takePendingOpen();
       if (!added.length) return;
-      if (settings.open) settings.close();
       await refresh();
       addToDefault(added);
       await savePlaylists();
-      queueListId = 'default';
-      await select(added[0].id, { autoplay: added[0].kind !== 'image', focus: true });
+      await openImported(added, true);
     }).catch((error) => notify(error.message || String(error)));
   }
+  let refreshTimer;
+  function schedulePeerRefresh() {
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+      // Do not hold up incoming file opens while an edit is in progress.
+      const editor = document.querySelector('dialog.picture-editor[open]');
+      if (editor) {
+        editor.addEventListener('close', schedulePeerRefresh, { once: true });
+        return;
+      }
+      externalOpen = externalOpen.then(() => ready).then(() => refresh()).catch(error => notify(error.message));
+    }, 60);
+  }
+  api.onLibraryChange?.(schedulePeerRefresh);
   if (typeof api.onExternalOpen === 'function') api.onExternalOpen(scheduleExternalOpen);
   scheduleExternalOpen();
   ready.catch((error) => notify(error.message || String(error)));

@@ -9,6 +9,8 @@ function pictureBytes(extension, data) {
   const bytes = Buffer.from(data);
   const valid = extension === 'png' ? bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
     : extension === 'jpg' ? bytes.readUIntBE(0, 3) === 0xffd8ff
+    : extension === 'bmp' ? bytes.length >= 54 && bytes.readUInt16LE(0) === 0x4d42 &&
+      bytes.readUInt32LE(2) === bytes.length && bytes.readUInt32LE(10) === 54 && bytes.readUInt16LE(28) === 24
     : extension === 'webp' && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
   if (!valid) throw new Error('图片格式不匹配');
   return bytes;

@@ -27,7 +27,7 @@ On Windows and Android, removing a library entry leaves the original file in pla
 
 ### Windows file associations
 
-The installer defaults to the current user on first install. You can change the destination folder or install for all users, which may require administrator privileges.
+The Windows installer selects **Create a desktop shortcut** by default. Clear the checkbox after choosing the installation folder to skip it. The installer defaults to the current user on first install. You can change the destination folder or install for all users, which may require administrator privileges.
 
 On first launch, or when you open **Settings → Default apps**, MediaBuds reads the current Windows associations. Select the extensions you want to change and click **Apply changes**. Keep Windows Settings in the foreground while MediaBuds selects the app and checks the result. To remove an association, choose a replacement app in Windows. If a change remains pending, set it manually in Settings and check again.
 
@@ -98,11 +98,15 @@ Select a speed from 0.5× to 3×. On devices that support capture and encoding, 
 
 Choose fit-to-window or original size, zoom with the wheel or a pinch, and drag to pan. You can rotate images, enter full screen, browse adjacent images, or start a slideshow with a 3, 5, 8, or 12 second interval. In the Windows compact viewer, drag the title bar to move the window. Choose fit-to-window to recenter the image.
 
-Right-click the image, long-press on a touchscreen, or open **More image tools** in the main window. The menu pauses slideshow advances while you work.
+On Windows, open another picture from File Explorer to keep the first one in its own window. Each window has its own zoom, rotation and editor. In the library or a playlist, use **Ctrl+click** or **Open in new window**. Ctrl+click also works on thumbnails. A single click or the arrow keys still browse in the current viewer. One batch can open up to eight additional windows. For a larger selection, the last window shows thumbnails of the remaining images. On Android and HarmonyOS, use the previous and next controls or thumbnails to revisit images opened together in the same viewer.
+
+Right-click the image, long-press on a touchscreen, or open **More image tools** in the main window. The menu pauses slideshow advances while you work. The pencil button opens the editor.
 
 - **Copy image** (Ctrl+C) puts image pixels on the clipboard at their native resolution. Rotation, flips, and transparency are preserved. Dragging and zooming only change the view. **Save as PNG** (Ctrl+S) saves the same pixels.
+- **Annotate image** (Ctrl+E) offers a pen, highlighter, arrows, lines, rectangles, ellipses, text and sequential numbers. Click to place text, then type in the text box. Use **Select** to drag a mark or change its color, size or fill. The arrow keys move a selected mark one pixel, Shift+arrow moves it ten pixels and Delete removes it.
 - **Crop & adjust** lets you drag a selection, resize it from the lower right, or enter coordinates in pixels. Choose an aspect ratio, adjust brightness, contrast, and saturation, then set an output width or height. The other dimension follows automatically. Undo and redo stay inside the editor.
-- Save a separate PNG, JPEG, or WebP copy when supported by the device. JPEG uses a white background. Pixel exports are still images without source metadata. On Windows, **Original file → Save original as…** retains the original bytes, including animation and metadata. Pick a new filename.
+- **Save as another format** (Ctrl+Shift+S) opens the Export tab. Choose PNG, JPEG, WebP or BMP, depending on device support. JPEG and BMP use a white background for transparent pixels. JPEG and WebP offer a quality slider.
+- In the editor, Ctrl+Z undoes an edit and Ctrl+Y redoes it. Ctrl+S saves a copy with the crop, color changes and annotations. Closing the editor with unsaved edits lets you keep editing, discard changes or save a copy. Pixel exports are still images without source metadata. On Windows, **Original file → Save original as…** retains the original bytes, including animation and metadata. Pick a new filename.
 - Choose **Browse thumbnails** for a paged overview. **Compare side by side** lets you pick two images, zoom and pan them together, and open the second image. Windows can also import images from the current directory into a new playlist on request.
 - **Image details** shows dimensions, a sampled RGB histogram, file size, and available camera and exposure data. Right-click a specific pixel to copy its hexadecimal color. Change the background to a checkerboard, white, or black to inspect transparency.
 - Windows also offers **Print image** and commands for copying the original file or path and opening its folder. Clipboard image support in receiving apps varies by platform.

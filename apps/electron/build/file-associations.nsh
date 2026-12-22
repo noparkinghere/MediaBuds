@@ -1,3 +1,50 @@
+; Use the installer shell context for the shortcut and its normal uninstall handling.
+!macro customPageAfterChangeDir
+  Var mbDesktopChoice
+  Var mbDesktopBox
+  Page custom mbDesktopPage
+  Function mbDesktopChanged
+    Pop $0
+    ${NSD_GetState} $mbDesktopBox $mbDesktopChoice
+  FunctionEnd
+
+  Function mbDesktopPage
+    ${If} ${isUpdated}
+    ${OrIf} ${isNoDesktopShortcut}
+      Abort
+    ${EndIf}
+    nsDialogs::Create 1018
+    Pop $0
+    ${If} $0 == error
+      Abort
+    ${EndIf}
+    ${If} $LANGUAGE == 2052
+      !insertmacro MUI_HEADER_TEXT "快捷方式" "选择是否在桌面上创建 MediaBuds 快捷方式。"
+      StrCpy $1 "创建桌面快捷方式"
+    ${ElseIf} $LANGUAGE == 1028
+      !insertmacro MUI_HEADER_TEXT "捷徑" "選擇是否在桌面建立 MediaBuds 捷徑。"
+      StrCpy $1 "建立桌面捷徑"
+    ${Else}
+      !insertmacro MUI_HEADER_TEXT "Shortcuts" "Choose how you want to launch MediaBuds."
+      StrCpy $1 "Create a desktop shortcut"
+    ${EndIf}
+    ${NSD_CreateCheckbox} 0 8u 100% 16u "$1"
+    Pop $mbDesktopBox
+    ${NSD_SetState} $mbDesktopBox $mbDesktopChoice
+    ${NSD_OnClick} $mbDesktopBox mbDesktopChanged
+    nsDialogs::Show
+  FunctionEnd
+!macroend
+
+!macro customInit
+  StrCpy $mbDesktopChoice ${BST_CHECKED}
+  ${If} ${isNoDesktopShortcut}
+    StrCpy $mbDesktopChoice ${BST_UNCHECKED}
+  ${EndIf}
+  ; electron-builder checks this condition in addDesktopLink after the wizard.
+  !define /redef isNoDesktopShortcut "$mbDesktopChoice == 0"
+!macroend
+
 ; Register MediaBuds as an available media player without replacing the user's defaults.
 !macro MediaBudsAssociation EXT DESCRIPTION
   WriteRegStr SHELL_CONTEXT "Software\Classes\MediaBuds.${EXT}" "" "${DESCRIPTION}"

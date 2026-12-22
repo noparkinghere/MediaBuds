@@ -66,6 +66,7 @@ class NativeBridge {
 @Component
 struct SharedWeb {
   private controller: webview.WebviewController = new webview.WebviewController();
+  private editingPhoto: boolean = false;
   private fullscreenHandler: FullScreenExitHandler | null = null;
   private fullscreenUpdate: Promise<void> = Promise.resolve();
   private bridge: NativeBridge = new NativeBridge((message: string) => this.handle(message));
@@ -227,6 +228,10 @@ struct SharedWeb {
     const id = String(request.args[0]);
     switch (request.method) {
       case 'list': return JSON.stringify(this.items);
+      case 'editingPhoto': {
+        this.editingPhoto = id.length > 0;
+        return 'true';
+      }
       case 'onlinePlaybackAvailable': return 'true';
       case 'resolveBilibiliShortLink': return JSON.stringify(await this.resolveBilibiliShortLink(id));
       case 'bilibiliDetails': return await this.readBilibiliDetails(id);
@@ -466,6 +471,7 @@ struct SharedWeb {
         response.setResponseMimeType('application/javascript');
       } else if (url.endsWith('/ui/media-tags.js') || url.endsWith('/ui/media-tools.js') ||
         url.endsWith('/ui/music-tools.js') || url.endsWith('/ui/photo-tools.js') ||
+        url.endsWith('/ui/photo-graphics.js') || url.endsWith('/ui/photo-editor.js') ||
         url.endsWith('/ui/portable.js') || url.endsWith('/ui/preferences.js') ||
         url.endsWith('/ui/settings.js') || url.endsWith('/ui/i18n.js') || url.endsWith('/ui/media-transport.js') || url.endsWith('/ui/video-view.js') ||
         url.endsWith('/ui/audio-view.js') || url.endsWith('/ui/image-view.js') || url.endsWith('/ui/bilibili.js') ||
@@ -534,6 +540,12 @@ struct SharedWeb {
   }
 
   onBackPress(): boolean {
+    if (this.editingPhoto) {
+      this.controller.runJavaScript(
+        "Array.from(document.querySelectorAll('dialog.media-tool[open]')).pop()?.querySelector('.tool-close')?.click()"
+      ).catch(() => { this.editingPhoto = false; });
+      return true;
+    }
     if (!this.fullscreenHandler) return false;
     this.fullscreenHandler.exitFullScreen();
     return true;

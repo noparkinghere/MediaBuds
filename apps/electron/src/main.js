@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, net, protocol, screen, shell, clipboard, ClipboardItem } = require('electron');
+const { app, BrowserWindow, dialog, net, protocol, screen, shell, clipboard, ClipboardItem } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -6,7 +6,7 @@ const { spawn } = require('node:child_process');
 const { Readable } = require('node:stream');
 const { MediaStore } = require('./store');
 const { collectMedia } = require('./folder');
-const { mediaPathsFromArgs } = require('./external-open');
+const { mediaPathsFromArgs, planPhotoWindows, photoPosition } = require('./external-open');
 const { createAssociationGuide } = require('./association-guide');
 const { createBilibili } = require('./bilibili');
 const { createSpeedOutput } = require('./media-output');
@@ -17,9 +17,8 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'mediabuds', privileges: { stand
 let store;
 let mainWindow;
 let associationGuide;
-let bilibili;
-let speedOutput;
-let windowDrag;
+const playerWindows = new Set();
+const photoEdits = new Map();
 const defaultWindowSize = { width: 1240, height: 800 };
 const pendingOpenPaths = new Set();
 const externalOpenSmoke = process.argv.includes('--smoke-open');
@@ -47,10 +46,18 @@ else {
     }
   });
 }
-function handle(method, operation) {
-  ipcMain.handle(`mediabuds:${method}`, async (event, ...args) => {
-    if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) return;
-    try { return await operation(...args); }
+function bindHandler(win, method, operation) {
+  win.webContents.ipc.handle(`mediabuds:${method}`, async (event, ...args) => {
+    if (event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame) return;
+    try {
+      const result = await operation(...args);
+      if (method === 'savePlaylists' || (method === 'remove' && result) ||
+          (method === 'mediaFile' && args[1] === 'siblings')) {
+        for (const peer of playerWindows) if (peer !== win && !peer.isDestroyed())
+          peer.webContents.send('mediabuds:library-changed');
+      }
+      return result;
+    }
     catch (error) { return { __error: error.message || String(error) }; }
   });
 }
@@ -63,22 +70,31 @@ async function waitForLayout(window, layout) {
   const state = await window.webContents.executeJavaScript('({ width: innerWidth, height: innerHeight, classes: document.body.className, theme: document.documentElement.dataset.theme })');
   throw new Error(`${layout === 'mobile' ? '竖屏' : '横屏'}布局未激活：${JSON.stringify(state)}`);
 }
-function createWindow() {
+function createWindow(photo = null) {
   const smoke = process.argv.includes('--smoke-test') || uiSmoke || externalOpenSmoke;
   const window = new BrowserWindow({
-    show: !smoke, ...defaultWindowSize, minWidth: 320, minHeight: 300,
+    show: !smoke && !photo, ...defaultWindowSize, minWidth: 320, minHeight: 300,
     frame: process.platform !== 'win32',
     backgroundColor: '#101318', title: 'MediaBuds', icon: path.join(__dirname, '..', 'assets', 'app.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: !smoke }
   });
-  mainWindow = window;
-  window.on('blur', () => { if (windowDrag?.window === window) windowDrag = null; });
-  window.on('close', () => { bilibili.close(); speedOutput.cancel().catch(() => {}); });
-  window.on('closed', () => { if (mainWindow === window) mainWindow = null; });
+  playerWindows.add(window);
+  mainWindow ??= window;
+  registerWindowActions(window, photo);
+  window.on('closed', () => {
+    playerWindows.delete(window);
+    if (mainWindow !== window) return;
+    mainWindow = playerWindows.values().next().value ?? null;
+    if (mainWindow && pendingOpenPaths.size) mainWindow.webContents.send('mediabuds:external-open');
+  });
   window.setMenuBarVisibility(false);
   window.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
+  if (photo) {
+    if (!smoke) window.once('ready-to-show', () => window.show());
+    return;
+  }
   if (externalOpenSmoke) window.webContents.once('did-finish-load', () => {
     runExternalOpenSmoke({ app, window, firstPath: mediaPathsFromArgs(process.argv.slice(1))[0] })
       .then(() => { console.log('系统文件打开检查通过：首次启动、已有实例再次打开'); app.exit(0); })
@@ -429,10 +445,6 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
   if (process.platform === 'win32') app.setAppUserModelId('com.mediabuds.desktop');
   associationGuide = createAssociationGuide({ smoke: uiSmoke });
   store = new MediaStore(path.join(app.getPath('userData'), 'library'));
-  bilibili = createBilibili({ dialog, getWindow: () => mainWindow });
-  speedOutput = createSpeedOutput({ dialog, getWindow: () => mainWindow, getItem: id => store.items.find(item => item.id === id),
-    smokeDirectory: uiSmoke ? smokeDataDir : externalOpenSmoke && process.env.MEDIABUDS_SMOKE_OPEN_SECOND
-      ? path.dirname(process.env.MEDIABUDS_SMOKE_OPEN_SECOND) : null });
   if (uiSmoke) {
     smokeMediaDir = path.join(smokeDataDir, 'samples');
     fs.mkdirSync(path.join(smokeMediaDir, '第一季', '空目录'), { recursive: true });
@@ -471,13 +483,43 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
       return new Response(body, { status: range.partial ? 206 : 200, headers });
     } catch (_) { return new Response('Not found', { status: 404 }); }
   });
+  createWindow();
+});
+
+// Bind privileged operations to the app's own top-level renderer. Every player has its
+// own dialog owner, compact bounds, web player, drag state and export job.
+function registerWindowActions(owner, photo) {
+  const handle = (method, operation) => bindHandler(owner, method, operation);
+  let windowDrag;
+  const bilibili = createBilibili({ dialog, getWindow: () => owner });
+  const speedOutput = createSpeedOutput({ dialog, getWindow: () => owner, getItem: id => store.items.find(item => item.id === id),
+    smokeDirectory: uiSmoke ? smokeDataDir : externalOpenSmoke && process.env.MEDIABUDS_SMOKE_OPEN_SECOND
+      ? path.dirname(process.env.MEDIABUDS_SMOKE_OPEN_SECOND) : null });
+  owner.on('blur', () => { windowDrag = null; });
+  owner.on('closed', () => {
+    photoEdits.delete(owner);
+    bilibili.close();
+    speedOutput.cancel().catch(() => {});
+  });
+  owner.webContents.on('render-process-gone', () => photoEdits.delete(owner));
+  handle('editingPhoto', id => {
+    if (!id) photoEdits.delete(owner);
+    else if (store.items.some(item => item.id === id && item.kind === 'image')) photoEdits.set(owner, id);
+    else throw new Error('图片不在媒体库中');
+  });
+  handle('initialPhoto', () => photo);
+  handle('openPhotos', (ids, listId) => {
+    const requests = planPhotoWindows(store.items, ids, listId);
+    for (const request of requests) createWindow({ ...request, offset: playerWindows.size });
+    return requests.length;
+  });
   const pictureDialog = externalOpenSmoke ? {
     showSaveDialog: async (_window, options) => ({
       filePath: path.join(app.getPath('userData'), 'output' + path.extname(options.defaultPath))
     })
   } : dialog;
   require('./media-actions').registerMediaActions({
-    handle, store, window: () => mainWindow, dialog: pictureDialog, clipboard, ClipboardItem
+    handle, store, window: () => owner, dialog: pictureDialog, clipboard, ClipboardItem
   });
   handle('list', () => store.list());
   handle('bilibiliDetails', id => bilibili.details(id));
@@ -516,16 +558,16 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
   });
   handle('associationInfo', () => ({
     available: associationGuide.available,
-    welcome: !uiSmoke && !basicSmoke && !externalOpenSmoke && !pendingOpenPaths.size && associationGuide.needsWelcome()
+    welcome: !uiSmoke && !basicSmoke && !externalOpenSmoke && !photo && !pendingOpenPaths.size && associationGuide.needsWelcome()
   }));
   handle('loadDefaults', () => associationGuide.load());
-  handle('applyDefaults', extensions => associationGuide.apply(mainWindow, extensions));
+  handle('applyDefaults', extensions => associationGuide.apply(owner, extensions));
   handle('finishDefaults', () => associationGuide.finish());
   let savedWindow;
   let compactMode;
   const compactSizes = { image: [860, 580], audio: [520, 158], expanded: [520, 510] };
   handle('compactWindow', mode => {
-    const win = mainWindow;
+    const win = owner;
     if (process.platform !== 'win32' || !win || mode === compactMode ||
         (mode !== null && !Object.hasOwn(compactSizes, mode))) return;
     const wasImage = compactMode === 'image';
@@ -554,7 +596,12 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
     const height = Math.min(h, area.height);
     const position = (axis, size, length) => Math.round(Math.max(area[axis], Math.min(area[axis] + area[size] - length,
       bounds[axis] + (center ? (bounds[size] - length) / 2 : 0))));
-    win.setBounds({ width, height, x: position('x', 'width', width), y: position('y', 'height', height) });
+    const target = { width, height, x: position('x', 'width', width), y: position('y', 'height', height) };
+    if (photo && center && mode === 'image') {
+      const occupied = [...playerWindows].filter(peer => peer !== win && !peer.isDestroyed()).map(peer => peer.getBounds());
+      Object.assign(target, photoPosition(area, target, photo.offset, occupied));
+    }
+    win.setBounds(target);
   });
   handle('lyrics', async id => {
     const source = store.pathFor(id);
@@ -566,9 +613,9 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
     } catch (error) { if (error.code !== 'ENOENT') console.warn('Lyrics unavailable', error.code); }
     return '';
   });
-  ipcMain.handle('mediabuds:windowAction', (event, action) => {
+  owner.webContents.ipc.handle('mediabuds:windowAction', (event, action) => {
     const window = BrowserWindow.fromWebContents(event.sender);
-    if (!window || window !== mainWindow || event.senderFrame !== event.sender.mainFrame) return;
+    if (!window || window !== owner || event.senderFrame !== event.sender.mainFrame) return;
     if (action === 'minimize') window.minimize();
     else if (action === 'maximize') {
       if (window.isMaximized()) window.unmaximize();
@@ -586,8 +633,8 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
         y: Math.max(area.y, Math.min(bounds.y, area.y + area.height - height)) });
     }
   });
-  ipcMain.on('mediabuds:videoWindowDrag', (event, phase, x, y) => {
-    const window = mainWindow;
+  owner.webContents.ipc.on('mediabuds:videoWindowDrag', (event, phase, x, y) => {
+    const window = owner;
     if (process.platform !== 'win32' || !window || event.sender !== window.webContents ||
         event.senderFrame !== event.sender.mainFrame) return;
     if (phase === 'end' || window.isFullScreen()) { windowDrag = null; return; }
@@ -610,12 +657,13 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
     window.setPosition(Math.round(start.bounds.x + x - start.x), Math.round(start.bounds.y + y - start.y));
   });
   handle('takePendingOpen', () => {
+    if (owner !== mainWindow) return [];
     const sources = [...pendingOpenPaths];
     pendingOpenPaths.clear();
     return store.import(sources);
   });
   handle('importFiles', async (language) => {
-    const result = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'], filters: [{ name: language === 'en' ? 'Media files' : '媒体文件', extensions: Object.values(mediaExtensions).flat() }] });
+    const result = await dialog.showOpenDialog(owner, { properties: ['openFile', 'multiSelections'], filters: [{ name: language === 'en' ? 'Media files' : '媒体文件', extensions: Object.values(mediaExtensions).flat() }] });
     return result.canceled ? [] : store.import(result.filePaths);
   });
   handle('importFolder', async () => {
@@ -623,14 +671,29 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
       const collected = collectMedia(smokeMediaDir);
       return { items: store.import(collected.entries), folders: collected.folders, selected: true };
     }
-    const result = await dialog.showOpenDialog({ properties: ['openDirectory'] });
+    const result = await dialog.showOpenDialog(owner, { properties: ['openDirectory'] });
     if (result.canceled) return { items: [], folders: [], selected: false };
     const collected = collectMedia(result.filePaths[0]);
     return { items: store.import(collected.entries), folders: collected.folders, selected: true };
   });
-  handle('getPlaylists', () => store.getPlaylists());
-  handle('savePlaylists', (value) => store.savePlaylists(value));
-  handle('remove', (id) => store.remove(id));
+  let revision;
+  handle('getPlaylists', () => {
+    revision = store.revision;
+    return store.getPlaylists();
+  });
+  handle('savePlaylists', value => {
+    if (revision !== store.revision) {
+      owner.webContents.send('mediabuds:library-changed');
+      throw new Error('播放列表已在其他窗口更新，请重试');
+    }
+    const lists = store.savePlaylists(value);
+    revision = store.revision;
+    return lists;
+  });
+  handle('remove', id => {
+    if ([...photoEdits.values()].includes(id)) throw new Error('这张图片正在编辑，请先关闭编辑器');
+    return store.remove(id);
+  });
   handle('showInFolder', async id => {
     const source = store.pathFor(id);
     if (!source || !path.isAbsolute(source)) throw new Error('找不到该文件的原始位置');
@@ -647,7 +710,7 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
     if (envelope?.format !== 'mediabuds.encrypted-preferences' || Buffer.byteLength(text) > 98304)
       throw new Error('Invalid backup');
     const result = uiSmoke ? { filePath: path.join(smokeDataDir, 'MediaBuds-preferences.json') }
-      : await dialog.showSaveDialog(mainWindow, {
+      : await dialog.showSaveDialog(owner, {
       defaultPath: 'MediaBuds-preferences.json', filters: [{ name: 'MediaBuds JSON', extensions: ['json'] }]
     });
     if (result.canceled || !result.filePath) return false;
@@ -656,7 +719,7 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
   });
   handle('importConfig', async () => {
     const result = uiSmoke ? { filePaths: [path.join(smokeDataDir, 'MediaBuds-preferences.json')] }
-      : await dialog.showOpenDialog(mainWindow, {
+      : await dialog.showOpenDialog(owner, {
       properties: ['openFile'], filters: [{ name: 'MediaBuds JSON', extensions: ['json'] }]
     });
     if (result.canceled || !result.filePaths.length) return null;
@@ -673,20 +736,19 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
       return true;
     }
     const name = String(value.name || '播放列表').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60);
-    const result = await dialog.showSaveDialog({ defaultPath: `${name}.mbplaylist`, filters: [{ name: language === 'en' ? 'MediaBuds playlists' : 'MediaBuds 播放列表', extensions: ['mbplaylist'] }] });
+    const result = await dialog.showSaveDialog(owner, { defaultPath: `${name}.mbplaylist`, filters: [{ name: language === 'en' ? 'MediaBuds playlists' : 'MediaBuds 播放列表', extensions: ['mbplaylist'] }] });
     if (result.canceled || !result.filePath) return false;
     fs.writeFileSync(result.filePath, JSON.stringify(value, null, 2), 'utf8');
     return true;
   });
   handle('importPlaylistFile', async (language) => {
     if (uiSmoke) return JSON.parse(fs.readFileSync(path.join(smokeDataDir, 'playlist.mbplaylist'), 'utf8'));
-    const result = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: language === 'en' ? 'MediaBuds playlists' : 'MediaBuds 播放列表', extensions: ['mbplaylist', 'json'] }] });
+    const result = await dialog.showOpenDialog(owner, { properties: ['openFile'], filters: [{ name: language === 'en' ? 'MediaBuds playlists' : 'MediaBuds 播放列表', extensions: ['mbplaylist', 'json'] }] });
     if (result.canceled || !result.filePaths.length) return null;
     if (fs.statSync(result.filePaths[0]).size > 4 * 1024 * 1024) throw new Error('播放列表文件过大');
     return JSON.parse(fs.readFileSync(result.filePaths[0], 'utf8'));
   });
-  createWindow();
-});
+}
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 app.on('quit', () => {

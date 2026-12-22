@@ -22,7 +22,7 @@ export class MediaOutput {
     this.clipboard = action === 'copy';
     if (this.picture) {
       if (!(this.clipboard && extension === 'png' ||
-        action === 'save' && ['png', 'jpg', 'webp'].includes(extension))) throw new Error('图片格式不匹配');
+        action === 'save' && ['png', 'jpg', 'webp', 'bmp'].includes(extension))) throw new Error('图片格式不匹配');
     } else if (!(kind === 'audio' && extension === 'weba' || kind === 'video' && extension === 'webm') ||
       ![0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3].includes(rate)) throw new Error('无法保存此媒体的倍速文件');
     this.token = token;

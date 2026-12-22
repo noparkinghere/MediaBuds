@@ -16,7 +16,9 @@
     const dialog = element('dialog', 'media-tool ' + className);
     dialog.setAttribute('aria-label', t(title));
     const head = element('header');
-    const close = button('×', () => dialog.close(), 'tool-close');
+    const close = button('×', () => {
+      if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close();
+    }, 'tool-close');
     close.setAttribute('aria-label', t('关闭'));
     head.append(element('h2', '', t(title)), close);
     const body = element('div', 'tool-body');
@@ -115,7 +117,8 @@
       const type = extension === 'jpg' ? 'image/jpeg' : 'image/' + extension;
       let blob;
       try {
-        blob = await new Promise(resolve => target.toBlob(resolve, type, quality));
+        blob = extension === 'bmp' ? new Blob([window.photoGraphics.bitmap(target)], { type })
+          : await new Promise(resolve => target.toBlob(resolve, type, quality));
       } finally {
         target.width = target.height = 0;
       }

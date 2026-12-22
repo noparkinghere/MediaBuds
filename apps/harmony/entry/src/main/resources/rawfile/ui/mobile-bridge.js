@@ -36,6 +36,8 @@
   }
   window.mediaBuds = {
     list: () => invoke('list'),
+    // HarmonyOS needs a synchronous decision when handling the system Back gesture.
+    ...(location.protocol === 'resource:' && { editingPhoto: id => invoke('editingPhoto', id) }),
     onlinePlaybackAvailable: () => invoke('onlinePlaybackAvailable'),
     resolveBilibiliShortLink: (code) => invoke('resolveBilibiliShortLink', code),
     bilibiliDetails: (id) => invoke('bilibiliDetails', id),

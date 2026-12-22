@@ -264,6 +264,9 @@ async function verifySpeedExport(window, kind, filePath) {
 
 async function runExternalOpenSmoke({ app, window, firstPath }) {
   if (!firstPath) throw new Error('缺少首次启动测试文件');
+  if (firstPath.endsWith('.png')) return require('./smoke-photo-windows')({
+    app, window, firstPath, waitFor, waitForView, openInExistingInstance
+  });
   const secondPath = process.env.MEDIABUDS_SMOKE_OPEN_SECOND;
   if (!secondPath) throw new Error('缺少第二次打开测试文件');
   console.log('检查首次打开文件');

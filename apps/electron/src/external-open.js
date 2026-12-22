@@ -13,4 +13,38 @@ function mediaPathsFromArgs(args) {
   return paths;
 }
 
-module.exports = { mediaPathsFromArgs };
+// A bulk selection should never start hundreds of Chromium renderers. The last
+// window holds the remaining selection as a navigable sheet, in request order.
+function planPhotoWindows(items, ids, listId) {
+  if (!Array.isArray(ids) || !ids.length || typeof listId !== 'string' || listId.length > 80)
+    throw new Error('无效的图片选择');
+  const available = new Set(items.filter(item => item.kind === 'image').map(item => item.id));
+  const selection = [...new Set(ids)];
+  if (selection.some(id => !available.has(id))) throw new Error('图片不在媒体库中');
+  const limit = 8;
+  return selection.slice(0, limit).map((id, i) => ({
+    id, listId, group: i === limit - 1 && selection.length > limit ? selection.slice(i) : null
+  }));
+}
+
+function photoPosition(area, target, offset, occupied = []) {
+  const place = (origin, length, start, size, cascade) => {
+    const space = Math.max(0, length - size);
+    const step = Math.min(32, Math.ceil(space / 9));
+    const base = Math.min(space, Math.max(0, Math.round(start - origin)));
+    return origin + (base + cascade * step) % (space + 1);
+  };
+  // Closing an earlier window can leave a gap. Prefer an unoccupied position
+  // so that opening the next file does not completely cover another image.
+  let result;
+  for (let i = 0; i < 9; i++) {
+    const cascade = (offset + i - 1) % 9 + 1;
+    const x = place(area.x, area.width, target.x, target.width, cascade);
+    const y = place(area.y, area.height, target.y, target.height, cascade);
+    result = { x, y };
+    if (!occupied.some(other => Math.abs(other.x - x) < 8 && Math.abs(other.y - y) < 8)) break;
+  }
+  return result;
+}
+
+module.exports = { mediaPathsFromArgs, planPhotoWindows, photoPosition };

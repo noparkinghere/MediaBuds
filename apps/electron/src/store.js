@@ -6,6 +6,7 @@ const { mediaKind, safeTitle } = require('@mediabuds/core');
 class MediaStore {
   constructor(directory) {
     this.directory = directory;
+    this.revision = 0;
     this.file = path.join(directory, 'library.json');
     this.playlistsFile = path.join(directory, 'playlists.json');
     fs.mkdirSync(directory, { recursive: true });
@@ -32,6 +33,7 @@ class MediaStore {
     const temporary = `${this.playlistsFile}.tmp`;
     fs.writeFileSync(temporary, JSON.stringify(clean), 'utf8');
     fs.renameSync(temporary, this.playlistsFile);
+    this.revision++;
     return clean;
   }
   save() {
