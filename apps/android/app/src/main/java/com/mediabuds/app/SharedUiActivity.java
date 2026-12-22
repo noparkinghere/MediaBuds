@@ -321,7 +321,7 @@ public final class SharedUiActivity extends Activity {
                         case "appendOutput": {
                             if (mediaOutput == null || !mediaOutput.token.equals(args.optString(0)))
                                 throw new IllegalArgumentException("导出数据无效");
-                            mediaOutput.append(args.getString(1));
+                            mediaOutput.append(args.getString(1), args.optLong(2, -1));
                             reply(id, true, null);
                             break;
                         }
@@ -513,7 +513,7 @@ public final class SharedUiActivity extends Activity {
             Exception failure = null;
             try (InputStream input = new java.io.FileInputStream(current.temporary);
                  java.io.OutputStream output = getContentResolver().openOutputStream(destination, "wt")) {
-                if (output == null) throw new java.io.IOException(current.picture ? "无法保存图片" : "无法写入倍速文件");
+                if (output == null) throw new java.io.IOException(current.picture ? "无法保存图片" : "无法写入媒体文件");
                 byte[] chunk = new byte[65536];
                 for (int length; (length = input.read(chunk)) != -1;) output.write(chunk, 0, length);
             } catch (Exception error) { failure = error; }

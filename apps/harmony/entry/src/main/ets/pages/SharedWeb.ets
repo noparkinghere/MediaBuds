@@ -319,7 +319,7 @@ struct SharedWeb {
       }
       case 'appendOutput': {
         if (!this.mediaOutput || this.mediaOutput.token !== id) throw new Error('导出数据无效');
-        this.mediaOutput.append(String(request.args[1]));
+        this.mediaOutput.append(String(request.args[1]), Number(request.args[2]));
         return 'true';
       }
       case 'finishOutput': {
@@ -474,6 +474,7 @@ struct SharedWeb {
         url.endsWith('/ui/photo-graphics.js') || url.endsWith('/ui/photo-editor.js') ||
         url.endsWith('/ui/portable.js') || url.endsWith('/ui/preferences.js') ||
         url.endsWith('/ui/settings.js') || url.endsWith('/ui/i18n.js') || url.endsWith('/ui/media-transport.js') ||
+        url.endsWith('/ui/mediabunny.worker.js') ||
         url.endsWith('/ui/video-index.js') || url.endsWith('/ui/video-step.js') || url.endsWith('/ui/video-view.js') ||
         url.endsWith('/ui/audio-view.js') || url.endsWith('/ui/image-view.js') || url.endsWith('/ui/bilibili.js') ||
         url.endsWith('/ui/online-view.js') || url.endsWith('/ui/speed-export.js')) {

@@ -2,8 +2,8 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
-async function waitFor(window, condition, message) {
-  for (let attempt = 0; attempt < 80; attempt++) {
+async function waitFor(window, condition, message, attempts = 80) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     if (typeof condition === 'function' ? condition() : await window.webContents.executeJavaScript(condition)) return;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
@@ -39,14 +39,27 @@ function openInExistingInstance(app, ...targets) {
   });
 }
 
-async function recordVideo(window, target, width = 160, height = 90, borders = false) {
+async function recordVideo(window, target, width = 160, height = 90, borders = false, tone = false) {
   const bytes = await window.webContents.executeJavaScript(`(async () => {
     const canvas = document.createElement('canvas');
     canvas.width = ${width};
     canvas.height = ${height};
     const context = canvas.getContext('2d');
     const stream = canvas.captureStream(20);
-    const recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp8' });
+    let sound;
+    if (${tone}) {
+      sound = new AudioContext();
+      const sink = sound.createMediaStreamDestination();
+      const note = sound.createOscillator();
+      const level = sound.createGain();
+      level.gain.value = .2;
+      note.frequency.value = 440;
+      note.connect(level).connect(sink);
+      stream.addTrack(sink.stream.getAudioTracks()[0]);
+      await sound.resume();
+      note.start();
+    }
+    const recorder = new MediaRecorder(stream, { mimeType: sound ? 'video/webm;codecs=vp8,opus' : 'video/webm;codecs=vp8' });
     const chunks = [];
     const stopped = new Promise((resolve, reject) => {
       recorder.ondataavailable = (event) => chunks.push(event.data);
@@ -75,6 +88,7 @@ async function recordVideo(window, target, width = 160, height = 90, borders = f
     recorder.stop();
     await stopped;
     for (const track of stream.getTracks()) track.stop();
+    if (sound) await sound.close();
     return [...new Uint8Array(await new Blob(chunks).arrayBuffer())];
   })()`);
   if (bytes.length < 500) throw new Error('No recorded frames');
@@ -218,53 +232,36 @@ async function verifyVideoShortcuts(window) {
       !video.muted && !video.style.transform && video.paused && Math.abs(video.currentTime - 1) < 0.1; })()`, 'R 键未复位窗口和播放参数');
 }
 
-async function verifySpeedExport(window, kind, filePath) {
-  const controls = `#${kind}-view .av-controls`;
+async function verifyAudioExport(window, filePath) {
+  const controls = `#audio-view .av-controls`;
   await window.webContents.executeJavaScript(`(() => {
     document.querySelector('#toast').textContent = '';
     const speed = document.querySelector('${controls} [data-input="speed"]');
     speed.value = '2';
     speed.dispatchEvent(new Event('change'));
-    if (document.querySelector('#${kind}').playbackRate !== 2) throw new Error('2 倍速未生效');
+    if (document.querySelector('#audio').playbackRate !== 2) throw new Error('2 倍速未生效');
     const save = document.querySelector('${controls} [data-action="export-speed"]');
-    if (save.hidden || save.disabled) throw new Error('倍速保存不可用');
+    if (save.hidden || save.disabled) throw new Error('音频保存不可用');
     save.click();
   })()`);
-  await waitFor(window, 'document.querySelector("#speed-export").open || document.querySelector("#toast").textContent', '倍速导出未打开');
-  await waitFor(window, '!document.querySelector("#speed-export").open', '倍速导出未完成');
+  await waitFor(window, 'document.querySelector("#speed-export").open || document.querySelector("#toast").textContent', '音频保存未打开');
+  await waitFor(window, '!document.querySelector("#speed-export").open', '音频保存未完成');
   const prefix = path.parse(filePath).name + ' 2x.';
   const output = fs.readdirSync(path.dirname(filePath)).find(name => name.startsWith(prefix));
   if (!output || fs.statSync(path.join(path.dirname(filePath), output)).size < 500) {
     const error = await window.webContents.executeJavaScript('document.querySelector("#toast").textContent');
-    throw new Error(`未生成 ${kind} 倍速文件：${error}`);
+    throw new Error(`未生成音频文件：${error}`);
   }
   const sample = fs.readFileSync(path.join(path.dirname(filePath), output)).toString('base64');
   const valid = await window.webContents.executeJavaScript(`(async () => {
     const bytes = Uint8Array.from(atob(${JSON.stringify(sample)}), byte => byte.charCodeAt(0));
-    if ('${kind}' === 'audio') {
-      const context = new AudioContext();
-      try {
-        const audio = await context.decodeAudioData(bytes.buffer);
-        return audio.duration > 1.25 && audio.duration < 1.85 && audio.getChannelData(0).some(value => Math.abs(value) > 0.03);
-      } finally { await context.close(); }
-    }
-    const video = document.createElement('video');
-    const address = URL.createObjectURL(new Blob([bytes], { type: 'video/webm' }));
+    const context = new AudioContext();
     try {
-      const duration = await new Promise((resolve, reject) => {
-        video.onloadedmetadata = () => {
-          if (Number.isFinite(video.duration)) resolve(video.duration);
-          else video.currentTime = 1e6;
-        };
-        video.onseeked = () => resolve(video.currentTime);
-        video.onerror = reject;
-        video.src = address;
-        setTimeout(() => reject(new Error('倍速视频读入超时')), 3000);
-      });
-      return video.videoWidth === 160 && duration > 1.7 && duration < 2.7;
-    } finally { URL.revokeObjectURL(address); }
+      const audio = await context.decodeAudioData(bytes.buffer);
+      return audio.duration > 1.25 && audio.duration < 1.85 && audio.getChannelData(0).some(value => Math.abs(value) > 0.03);
+    } finally { await context.close(); }
   })()`);
-  if (!valid) throw new Error(`重新打开 ${kind} 倍速文件时，内容或时长不正确`);
+  if (!valid) throw new Error(`重新打开音频文件时，内容或时长不正确`);
   await window.webContents.executeJavaScript(`(() => {
     const speed = document.querySelector('${controls} [data-input="speed"]');
     speed.value = '1';
@@ -277,6 +274,10 @@ async function runExternalOpenSmoke({ app, window, firstPath }) {
     app, window, firstPath, waitFor, waitForView, pressVideoKey, recordVideo, openInExistingInstance
   });
   if (!firstPath) throw new Error('缺少首次启动测试文件');
+  if (process.argv.includes('--smoke-video-export')) {
+    await waitForView(window, firstPath, 'video');
+    return require('./smoke-video-export')(window, firstPath, waitFor);
+  }
   if (firstPath.endsWith('.mp4')) return require('./smoke-video-windows')({
     app, window, firstPath, waitFor, waitForView, openInExistingInstance
   });
@@ -303,7 +304,7 @@ async function runExternalOpenSmoke({ app, window, firstPath }) {
   await waitFor(window, 'innerWidth > 600 && !document.querySelector("#audio").paused && document.querySelector("#music-panel").hidden', '切换主窗口时音频中断');
   const tools = require('./smoke-media-tools')({ run, capture, printToPDF: () => window.webContents.printToPDF({}), wait: (condition, message) => waitFor(window, condition, message) });
   await tools.music();
-  await verifySpeedExport(window, 'audio', firstPath);
+  await verifyAudioExport(window, firstPath);
   console.log('检查已有实例再次打开文件');
   await openInExistingInstance(app, secondPath);
   await waitForView(window, secondPath, 'image');
@@ -332,7 +333,8 @@ async function runExternalOpenSmoke({ app, window, firstPath }) {
     throw new Error(`图片浏览控件或关闭后侧栏状态异常：${JSON.stringify(photoControls)}`);
 
   const videoPath = path.join(path.dirname(secondPath), 'third.webm');
-  await recordVideo(window, videoPath);
+  window.webContents.setAudioMuted(true);
+  await recordVideo(window, videoPath, 160, 90, false, true);
   await openInExistingInstance(app, videoPath);
   await waitForView(window, videoPath, 'video');
   await tools.video();
@@ -369,9 +371,10 @@ async function runExternalOpenSmoke({ app, window, firstPath }) {
   await waitFor(window, '!document.fullscreenElement', 'F 键无法退出全屏');
   await window.webContents.executeJavaScript('document.querySelector("#video-mode").click()');
   await waitFor(window, '!document.body.classList.contains("media-focus") && document.querySelector("#video").hasAttribute("src")', '切换主窗口时视频源丢失');
+  await capture('main-video-controls');
   await window.webContents.executeJavaScript('document.querySelector("#video-mode").click()');
   await waitFor(window, 'document.body.classList.contains("media-focus") && document.querySelector("#video").hasAttribute("src")', '无法在保留视频时进入极简模式');
-  await verifySpeedExport(window, 'video', videoPath);
+  await require('./smoke-video-export')(window, videoPath, waitFor, { tone: true });
   const nextPath = path.join(path.dirname(secondPath), 'video-after.webm');
   fs.copyFileSync(videoPath, nextPath);
   // Retain the original same-window handoff/episode checks with multi-window mode disabled.

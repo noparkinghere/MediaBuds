@@ -24,14 +24,14 @@
       else native.invoke(message);
     });
   }
-  async function appendOutput(token, buffer) {
+  async function appendOutput(token, buffer, position) {
     const bytes = new Uint8Array(buffer);
     for (let start = 0; start < bytes.length; start += 256 * 1024) {
       const end = Math.min(start + 256 * 1024, bytes.length);
       let binary = '';
       for (let offset = start; offset < end; offset += 8192)
         binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 8192, end)));
-      await invoke('appendOutput', token, btoa(binary));
+      await invoke('appendOutput', token, btoa(binary), position == null ? -1 : position + start);
     }
   }
   window.mediaBuds = {

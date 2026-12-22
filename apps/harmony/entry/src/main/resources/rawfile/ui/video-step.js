@@ -247,5 +247,5 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) module.exports = { adjacentFrame };
-  else window.createVideoStepper = create;
+  else { window.createVideoStepper = create; window.loadVideoIndex = loadIndex; }
 })();

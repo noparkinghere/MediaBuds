@@ -90,7 +90,7 @@ function createWindow(initial = null, opener = null) {
     backgroundColor: '#101318', title: 'MediaBuds', icon: path.join(__dirname, '..', 'assets', 'app.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: !smoke }
   });
-  if (externalOpenSmoke && process.argv.includes('--smoke-video-fit')) window.webContents.setAudioMuted(true);
+  if (externalOpenSmoke && (process.argv.includes('--smoke-video-fit') || process.argv.includes('--smoke-video-export'))) window.webContents.setAudioMuted(true);
   playerWindows.add(window);
   mainWindow ??= window;
   registerWindowActions(window, initial, bounds);
@@ -251,16 +251,24 @@ function createWindow(initial = null, opener = null) {
           if (!option) throw new Error('菜单缺少 ' + label);
           option.click();
         };
-        const submitName = async (name) => {
-          await pause();
-          document.querySelector('#dialog-input').value = name;
+        const waitForPlaylistUpdate = async (ready, operation) => {
+          for (let i = 0; i < 50; i++) {
+            if (ready()) return;
+            await pause();
+          }
+          throw new Error(operation + '超时，最后的提示为 ' + document.querySelector('#toast').textContent);
+        };
+        // Save and import use IPC. A fixed delay can observe the old list or
+        // start the next operation before the previous view has rendered.
+        const submitDialog = async (operation, ready, name) => {
+          await waitForPlaylistUpdate(() => !document.querySelector('#dialog-backdrop').classList.contains('hidden'), operation);
+          if (name) document.querySelector('#dialog-input').value = name;
           document.querySelector('#app-dialog').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-          await pause();
+          await waitForPlaylistUpdate(ready, operation);
         };
         context(document.querySelector('#folder-tree > .tree-item'));
         menu('重命名文件');
-        await submitName('预告片');
-        if (!document.querySelector('#folder-tree > .tree-item')?.textContent.includes('预告片')) throw new Error('文件重命名失败');
+        await submitDialog('重命名文件', () => document.querySelector('#folder-tree > .tree-item')?.textContent.includes('预告片'), '预告片');
         if (document.querySelector('.media-item')?.textContent.includes('预告片')) throw new Error('文件重命名影响媒体列表');
         if (window.mediaBuds.showInFolder) {
           for (const selector of ['.media-item', '#folder-tree > .tree-item']) {
@@ -273,20 +281,12 @@ function createWindow(initial = null, opener = null) {
         }
         context(document.querySelector('.playlist-chip.active'));
         menu('重命名播放列表');
-        await submitName('已重命名');
+        await submitDialog('重命名播放列表', () => document.querySelector('.playlist-chip.active')?.title === '已重命名', '已重命名');
         if (!(await window.mediaBuds.getPlaylists()).some(item => item.name === '已重命名')) throw new Error('播放列表重命名失败');
         context(document.querySelector('.tree-folder > summary'));
         menu('重命名目录');
-        await submitName('第 1 季');
-        if (!document.querySelector('.tree-folder > summary')?.textContent.includes('第 1 季')) throw new Error('目录重命名失败');
+        await submitDialog('重命名目录', () => document.querySelector('.tree-folder > summary')?.textContent.includes('第 1 季'), '第 1 季');
         context(document.querySelector('.playlist-chip.active'));
-        const waitForPlaylistUpdate = async (ready, operation) => {
-          for (let i = 0; i < 50; i++) {
-            if (ready()) return;
-            await pause();
-          }
-          throw new Error(operation + '超时，最后的提示为 ' + document.querySelector('#toast').textContent);
-        };
         menu('保存为播放列表文件');
         await waitForPlaylistUpdate(() => document.querySelector('#toast').textContent === '已保存「已重命名」播放列表文件', '保存播放列表');
         document.querySelector('#import-list').click();
@@ -296,9 +296,7 @@ function createWindow(initial = null, opener = null) {
             !Object.values(imported.names).includes('预告片')) throw new Error('播放列表文件往返丢失结构或名称');
         context(document.querySelector('.playlist-chip.active'));
         menu('移除播放列表');
-        await pause();
-        document.querySelector('#app-dialog').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-        await pause();
+        await submitDialog('移除播放列表', () => !document.querySelector('.playlist-chip[title="已重命名 (2)"]'));
         if ((await window.mediaBuds.getPlaylists()).some(item => item.name === '已重命名 (2)')) throw new Error('右键移除播放列表失败');
         const renamedChip = [...document.querySelectorAll('.playlist-chip')].find(item => item.title === '已重命名');
         if (!renamedChip) throw new Error('重命名后的播放列表不存在');
@@ -306,31 +304,27 @@ function createWindow(initial = null, opener = null) {
         [...document.querySelectorAll('.playlist-chip')].find(item => item.title === '已重命名').click();
         context(document.querySelector('#folder-tree > .tree-item'));
         menu('从当前播放列表移除');
-        await pause();
+        await waitForPlaylistUpdate(() => document.querySelectorAll('.tree-item').length === 2, '从播放列表移除文件');
         if (document.querySelectorAll('.tree-item').length !== 2 || document.querySelectorAll('.media-item').length !== 3) throw new Error('右键移除文件影响媒体列表');
         context(document.querySelector('.tree-folder > summary'));
         menu('从当前播放列表移除目录');
-        await pause();
-        document.querySelector('#app-dialog').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-        await pause();
+        await submitDialog('移除目录', () => !document.querySelector('.tree-item'));
         if (document.querySelectorAll('.tree-item').length !== 0 || document.querySelectorAll('.media-item').length !== 3) throw new Error('右键移除目录范围错误');
         const waitForList = async (name) => {
-          for (let i = 0; i < 20; i++) {
-            const list = (await window.mediaBuds.getPlaylists()).find(item => item.name === name);
-            if (list) return list;
-            await pause();
-          }
-          throw new Error('导入文件夹未创建 ' + name);
+          await waitForPlaylistUpdate(() => document.querySelector('.playlist-chip.active')?.title === name &&
+            document.querySelector('#toast').textContent.startsWith('已加载 '), '导入文件夹 ' + name);
+          const list = (await window.mediaBuds.getPlaylists()).find(item => item.name === name);
+          if (!list) throw new Error('导入文件夹未创建 ' + name);
+          return list;
         };
         document.querySelector('#import-folder').click();
         const firstFolder = await waitForList('当前播放列表');
         if (!firstFolder.folders.includes('第一季/空目录') || !Object.values(firstFolder.paths).includes('')) throw new Error('导入文件夹目录结构错误');
+        document.querySelector('#toast').textContent = '';
         document.querySelector('#import-folder').click();
         await waitForList('当前播放列表 2');
         document.querySelector('#clear-playlists').click();
-        await pause();
-        document.querySelector('#app-dialog').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-        await pause();
+        await submitDialog('清空全部播放列表', () => document.querySelectorAll('.playlist-chip').length === 1);
         const remaining = await window.mediaBuds.getPlaylists();
         if (remaining.length !== 2 || remaining.some(item => item.mediaIds.length) ||
             !remaining.some(item => item.id === 'favorites') || !remaining.some(item => item.id === 'default' && item.name === '默认播放列表'))
@@ -717,12 +711,12 @@ function registerWindowActions(owner, initial, initialBounds) {
     revision = store.revision;
     return store.getPlaylists();
   });
-  handle('savePlaylists', value => {
-    if (revision !== store.revision) {
+  handle('savePlaylists', async value => {
+    const lists = await store.savePlaylistsAtRevision(value, revision);
+    if (!lists) {
       owner.webContents.send('mediabuds:library-changed');
       throw new Error('播放列表已在其他窗口更新，请重试');
     }
-    const lists = store.savePlaylists(value);
     revision = store.revision;
     return lists;
   });

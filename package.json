@@ -1,7 +1,7 @@
 {
   "name": "mediabuds-workspace",
   "private": true,
-  "version": "0.2.22",
+  "version": "0.2.23",
   "workspaces": [
     "apps/electron",
     "packages/*"
@@ -22,6 +22,7 @@
   "devDependencies": {
     "@noble/ciphers": "1.3.0",
     "@noble/hashes": "1.8.0",
+    "@soundtouchjs/core": "2.1.1",
     "esbuild": "0.25.12",
     "exifr": "7.1.3",
     "fflate": "0.8.2",

@@ -11,6 +11,11 @@
     const duration = controls.querySelector('[data-time="duration"]');
     const speed = controls.querySelector('[data-input="speed"]');
     const exportSpeed = action('export-speed');
+    if (media.localName === 'audio') {
+      exportSpeed.textContent = '保存音频';
+      exportSpeed.title = '保存音频';
+      exportSpeed.setAttribute('aria-label', '保存音频');
+    }
     exportSpeed.hidden = !speedExporter.available(media.localName);
     exportSpeed.disabled = true;
     let generation = 0;
@@ -21,7 +26,7 @@
       seek.value = seekable ? Math.round(media.currentTime / media.duration * 1000) : 0;
       current.textContent = formatTime(media.currentTime);
       duration.textContent = formatTime(media.duration);
-      exportSpeed.disabled = !seekable;
+      exportSpeed.disabled = !seekable && !(media.localName === 'video' && media.readyState >= 1 && media.currentSrc);
     }
     function updatePlay() {
       const label = media.paused ? t('播放') : t('暂停');
@@ -54,7 +59,7 @@
       speed.value = String(rate);
       media.defaultPlaybackRate = media.playbackRate = rate;
     }
-    for (const event of ['timeupdate', 'durationchange', 'emptied']) media.addEventListener(event, updateTime);
+    for (const event of ['timeupdate', 'durationchange', 'loadedmetadata', 'emptied']) media.addEventListener(event, updateTime);
     for (const event of ['play', 'pause', 'ended', 'emptied']) media.addEventListener(event, updatePlay);
     media.addEventListener('ended', () => { if (media.ended) adjacent(1, true, true); });
     media.addEventListener('error', () => {
@@ -81,7 +86,7 @@
     exportSpeed.addEventListener('click', () => {
       const item = currentItem();
       if (item?.kind === media.localName && media.currentSrc)
-        speedExporter.save(item, media.currentSrc, Number(speed.value));
+        speedExporter.save(item, media.currentSrc, media.playbackRate, media.duration);
     });
     seek.addEventListener('input', () => {
       if (!seek.disabled) media.currentTime = Number(seek.value) / 1000 * media.duration;

@@ -1,13 +1,17 @@
+import { prepare } from './video-export.mjs';
 import { CustomSource, EncodedPacketSink, Input, MATROSKA, MP4, QTFF, VideoSampleSink, WEBM } from 'mediabunny';
+
+// Use the bundled same-origin worker for recordings with an alpha channel.
+globalThis[Symbol.for('mediabunny:workerUrl')] = 'mediabunny.worker.js';
 
 const seconds = 1_000_000;
 const page = 512 * 1024;
 const timing = { metadataOnly: true, skipLiveWait: true };
 
 // The regular playback element and this range reader share the same local media
-// URL. Only the first frame-step request opens the index. No file paths or video
+// URL. Frame stepping and saving open the index on demand. No file paths or video
 // bytes are sent to an external service.
-export async function open(url, size, signal, readRange) {
+function openInput(url, size, signal, readRange) {
   if (!Number.isSafeInteger(size) || size <= 0) throw new Error('Unknown video size');
   const source = new CustomSource({
     getSize: () => size,
@@ -30,8 +34,18 @@ export async function open(url, size, signal, readRange) {
     }
   });
   const input = new Input({ formats: [MP4, QTFF, WEBM, MATROSKA], source });
-  const dispose = () => input.dispose();
-  signal.addEventListener('abort', dispose, { once: true });
+  signal.addEventListener('abort', () => input.dispose(), { once: true });
+  return input;
+}
+
+export async function prepareExport(url, size, signal, readRange, rate) {
+  const input = openInput(url, size, signal, readRange);
+  try { return await prepare(input, rate, signal); }
+  catch (error) { input.dispose(); throw error; }
+}
+
+export async function open(url, size, signal, readRange) {
+  const input = openInput(url, size, signal, readRange);
   try {
     const track = await input.getPrimaryVideoTrack();
     if (!track) throw new Error('Missing video track');
@@ -56,8 +70,7 @@ export async function open(url, size, signal, readRange) {
       }
     };
   } catch (error) {
-    signal.removeEventListener('abort', dispose);
-    dispose();
+    input.dispose();
     throw error;
   }
 }

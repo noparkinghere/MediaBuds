@@ -38,10 +38,13 @@ function mediaBundle(entry, globalName, attribution = '') {
 }
 const bundles = new Map([
   ['portable.js', backup],
+  ['mediabunny.worker.js', fs.readFileSync(path.join(root, 'node_modules/mediabunny/dist/bundles/mediabunny.worker.js'))],
   ['media-tags.js', mediaBundle('media-tags.mjs', 'mediaTags')],
   ['video-index.js', mediaBundle('video-index.mjs', 'videoIndex',
     'Mediabunny source https://registry.npmjs.org/mediabunny/-/mediabunny-' +
-    require('../../../package.json').devDependencies.mediabunny + '.tgz\n')]
+    require('../../../package.json').devDependencies.mediabunny + '.tgz\n' +
+    'SoundTouchJS source https://github.com/cutterbl/SoundTouchJS/tree/v' +
+    require('../../../package.json').devDependencies['@soundtouchjs/core'] + '\n')]
 ]);
 files.push(...bundles.keys());
 let stale = false;

@@ -54,3 +54,50 @@ test('successive Explorer imports append once without losing changes from other 
   assert.equal(list.names[first.id], 'Custom title');
   assert.equal(list.paths[first.id], 'Season 1');
 });
+
+test('temporary sharing violations retry once per rename, permanent failures keep the last committed playlist', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mediabuds-write-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const store = new MediaStore(directory);
+  const rename = fs.renameSync;
+  let attempts = 0;
+  const lock = t.mock.method(fs, 'renameSync', (source, target) => {
+    if (++attempts <= 2) throw Object.assign(new Error('Busy'), { code: 'EPERM' });
+    return rename(source, target);
+  });
+  store.savePlaylists([{ id: 'first', name: 'first selection', mediaIds: [] }]);
+  assert.equal(attempts, 3);
+  assert.equal(store.revision, 1);
+  const before = fs.readFileSync(store.playlistsFile);
+  lock.mock.mockImplementation(() => { throw Object.assign(new Error('Locked'), { code: 'EBUSY' }); });
+  assert.throws(() => store.savePlaylists([]), /Locked/);
+  assert.equal(store.revision, 1);
+  assert.deepEqual(fs.readFileSync(store.playlistsFile), before);
+  assert.deepEqual(fs.readdirSync(directory), ['playlists.json']);
+  lock.mock.restore();
+});
+
+test('a window waiting for a playlist lock cannot overwrite another window’s newer revision', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mediabuds-window-save-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = new MediaStore(dir);
+  const rename = fs.renameSync;
+  let calls = 0;
+  const lock = t.mock.method(fs, 'renameSync', (source, target) => {
+    if (++calls === 1) throw Object.assign(new Error('Access denied'), { code: 'EPERM' });
+    return rename(source, target);
+  });
+  const waiting = store.savePlaylistsAtRevision([{ id: 'old', name: 'old' }], 0);
+  const latest = await store.savePlaylistsAtRevision([{ id: 'new', name: 'new' }], 0);
+  assert.equal(latest[0].name, 'new');
+  assert.equal(await waiting, null);
+  assert.equal(store.revision, 1);
+  assert.equal(store.getPlaylists()[0].name, 'new');
+  assert.equal(await store.savePlaylistsAtRevision([], 0), null);
+  calls = 0;
+  assert.deepEqual(await store.savePlaylistsAtRevision([], 1), []);
+  assert.equal(calls, 2);
+  assert.equal(store.revision, 2);
+  assert.deepEqual(fs.readdirSync(dir), ['playlists.json']);
+  lock.mock.restore();
+});

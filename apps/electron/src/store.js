@@ -2,6 +2,28 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { mediaKind, safeTitle } = require('@mediabuds/core');
+const { replaceFileSync, retryRename } = require('./file-replace');
+
+function discard(temporary) {
+  try { fs.unlinkSync(temporary); } catch { /* Preserve the write error. */ }
+}
+
+function stageJson(file, value) {
+  const temporary = file + '.' + crypto.randomUUID() + '.tmp';
+  try {
+    fs.writeFileSync(temporary, JSON.stringify(value), { encoding: 'utf8', flag: 'wx' });
+    return temporary;
+  } catch (error) {
+    if (error.code !== 'EEXIST') discard(temporary);
+    throw error;
+  }
+}
+
+function writeJson(file, value) {
+  const temporary = stageJson(file, value);
+  try { replaceFileSync(temporary, file); }
+  catch (error) { discard(temporary); throw error; }
+}
 
 class MediaStore {
   constructor(directory) {
@@ -19,10 +41,10 @@ class MediaStore {
     const value = JSON.parse(fs.readFileSync(this.playlistsFile, 'utf8'));
     return Array.isArray(value) ? value : [];
   }
-  savePlaylists(value) {
+  cleanPlaylists(value) {
     if (!Array.isArray(value) || value.length > 200) throw new Error('播放列表数据无效');
     const ids = new Set(this.items.map((item) => item.id));
-    const clean = value.map((list) => {
+    return value.map((list) => {
       const mediaIds = [...new Set((Array.isArray(list.mediaIds) ? list.mediaIds : []).filter((id) => ids.has(id)))];
       const paths = Object.fromEntries(mediaIds.map((id) => [id, String(list.paths?.[id] || '').slice(0, 1000)]));
       const names = Object.fromEntries(mediaIds.map((id) => [id, String(list.names?.[id] || '').slice(0, 240)]).filter(([, name]) => name));
@@ -30,16 +52,34 @@ class MediaStore {
       return { id: String(list.id).slice(0, 80), name: String(list.name).trim().slice(0, 60), mediaIds, paths, names, folders,
         treeVersion: list.treeVersion === 2 ? 2 : 1 };
     }).filter((list) => list.id && list.name);
-    const temporary = `${this.playlistsFile}.tmp`;
-    fs.writeFileSync(temporary, JSON.stringify(clean), 'utf8');
-    fs.renameSync(temporary, this.playlistsFile);
+  }
+  async savePlaylistsAtRevision(value, revision) {
+    if (revision !== this.revision) return null;
+    const clean = this.cleanPlaylists(value);
+    const temporary = stageJson(this.playlistsFile, clean);
+    let committed = false;
+    try {
+      // Other windows can save while a locked file waits. Check and commit
+      // in the same turn on every attempt, without regenerating the JSON.
+      return await retryRename(() => {
+        if (revision !== this.revision) return null;
+        fs.renameSync(temporary, this.playlistsFile);
+        committed = true;
+        this.revision++;
+        return clean;
+      });
+    } finally {
+      if (!committed) discard(temporary);
+    }
+  }
+  savePlaylists(value) {
+    const clean = this.cleanPlaylists(value);
+    writeJson(this.playlistsFile, clean);
     this.revision++;
     return clean;
   }
   save() {
-    const temporary = `${this.file}.tmp`;
-    fs.writeFileSync(temporary, JSON.stringify(this.items), 'utf8');
-    fs.renameSync(temporary, this.file);
+    writeJson(this.file, this.items);
   }
   import(paths) {
     const added = [];

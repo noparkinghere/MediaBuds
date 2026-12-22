@@ -22,7 +22,7 @@ contextBridge.exposeInMainWorld('mediaBuds', {
   bilibiliSignOut: () => call('bilibiliSignOut'),
   bilibiliDownload: (id, part) => call('bilibiliDownload', id, part),
   beginSpeedExport: (id, rate, extension) => call('beginSpeedExport', id, rate, extension),
-  appendSpeedExport: (token, chunk) => call('appendSpeedExport', token, chunk),
+  appendSpeedExport: (token, chunk, position) => call('appendSpeedExport', token, chunk, position),
   finishSpeedExport: (token, keep) => call('finishSpeedExport', token, keep),
   list: () => call('list'),
   openPhotos: (ids, listId) => call('openPhotos', ids, listId),

@@ -101,9 +101,16 @@ Select a track to preview it. Double-click to play it in compact mode. In the ma
 
 The compact player keeps its original transport. Open **Queue · Lyrics** to expand it. Right-click or long-press for additional actions. **Settings → Music playback** shares the same playback mode and equalizer as the player. Changes persist locally and travel with preference backups. Up Next, A–B marks, sleep timers, and lyric timing adjustments are temporary.
 
-### Saving audio or video at a different speed
+### Save a video or convert its format
 
-Select a speed from 0.5× to 3×. On devices that support capture and encoding, choose **Save at speed** to save the entire track as WEBA or the entire video as WebM. Export time depends on the recording length and selected speed.
+1. Open a local video and choose a playback speed from **0.5× to 3×**. Leave it at **1×** to change the format at normal speed.
+2. Click the **down arrow over a tray** next to the speed selector. Hovering over it shows **Save video**.
+3. Select an output format. **MP4** is the default when supported. **MOV**, **MKV** and **WebM** are also available when the device can produce them. Check the speed and estimated length. For example, a 30-second clip at 1.5× becomes about 20 seconds long.
+4. Choose **Save video** and pick a new file. Windows asks for the location first. On mobile, the system file picker opens after processing. You can cancel during conversion.
+
+MediaBuds processes the entire local video from the beginning, regardless of the current playhead or window zoom. It keeps the original file, reuses compatible video frames and adjusts the main audio track to match the selected speed while preserving pitch. The conversion uses the primary video and audio tracks. Separate subtitle tracks and additional audio tracks are omitted. Available formats depend on the source and the device's codecs. If direct conversion is unavailable, supported devices can record MP4 or WebM at the selected playback speed. This takes about as long as playing the video at that speed and may capture fewer frames.
+
+For music, choose **Save audio** to write the entire track at the selected speed as WEBA on devices that support audio capture and encoding.
 
 ### Photos and slideshows
 

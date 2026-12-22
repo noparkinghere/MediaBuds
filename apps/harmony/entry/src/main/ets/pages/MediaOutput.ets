@@ -13,18 +13,20 @@ export class MediaOutput {
   private readonly output: fs.File;
   private closed: boolean = false;
   private picture: boolean = false;
+  private readonly video: boolean;
   private clipboard: boolean = false;
   private size: number = 0;
 
   constructor(cache: string, token: string, title: string, source: string, kind: string, rate: number,
     extension: string, action: string = '') {
     this.picture = action !== '';
+    this.video = !this.picture && kind === 'video';
     this.clipboard = action === 'copy';
     if (this.picture) {
       if (!(this.clipboard && extension === 'png' ||
         action === 'save' && ['png', 'jpg', 'webp', 'bmp'].includes(extension))) throw new Error('图片格式不匹配');
-    } else if (!(kind === 'audio' && extension === 'weba' || kind === 'video' && extension === 'webm') ||
-      ![0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3].includes(rate)) throw new Error('无法保存此媒体的倍速文件');
+    } else if (!(kind === 'audio' && extension === 'weba' || this.video && ['mp4', 'mov', 'mkv', 'webm'].includes(extension)) ||
+      ![0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3].includes(rate)) throw new Error('不支持所选的保存格式或播放速度');
     this.token = token;
     this.source = source;
     const name = title.replace(/\.[^.]*$/, '').replace(/[\\/:*?"<>|]/g, '_').slice(0, 120);
@@ -33,15 +35,20 @@ export class MediaOutput {
     this.output = fs.openSync(this.temporary, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY);
   }
 
-  append(value: string): void {
+  append(value: string, position: number): void {
     if (this.closed || value.length > 350000) throw new Error('导出数据无效');
     const bytes = new util.Base64Helper().decodeSync(value);
-    this.size += bytes.length;
+    if (position !== -1) {
+      if (!this.video || !Number.isSafeInteger(position) || position < 0 || position > this.size + 16 * 1024 * 1024)
+        throw new Error('导出数据无效');
+      fs.lseek(this.output.fd, position);
+    }
+    this.size = Math.max(this.size, (position === -1 ? this.size : position) + bytes.length);
     if (this.picture && this.size > 64 * 1024 * 1024) throw new Error('图片内容无效或超过 64 MB');
     let offset = 0;
     while (offset < bytes.length) {
       const written = fs.writeSync(this.output.fd, bytes.slice(offset).buffer);
-      if (written <= 0) throw new Error(this.picture ? '无法保存图片' : '无法写入倍速文件');
+      if (written <= 0) throw new Error(this.picture ? '无法保存图片' : '无法写入媒体文件');
       offset += written;
     }
   }
