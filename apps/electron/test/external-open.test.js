@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { mediaPathsFromArgs, planPhotoWindows, photoPosition } = require('../src/external-open');
+const { mediaPathsFromArgs, planMediaWindows, windowPosition } = require('../src/external-open');
 
 test('system file arguments only include existing supported media files', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mediabuds-open-'));
@@ -17,6 +17,7 @@ test('system file arguments only include existing supported media files', (t) =>
 });
 
 test('photo windows accept registered images, preserve order and group only overflow', () => {
+  const planPhotoWindows = (items, ids, list) => planMediaWindows(items, ids, list, 'image');
   const ids = Array.from({ length: 43 }, (_, index) => 'photo-' + index);
   const items = ids.map(id => ({ id, kind: 'image' })).concat({ id: 'other', kind: 'video' });
   assert.throws(() => planPhotoWindows(items, [], 'default'));
@@ -36,14 +37,27 @@ test('photo windows accept registered images, preserve order and group only over
 test('photo positions stay on screen and avoid filling an existing slot after a window closes', () => {
   const screen = { x: -1440, y: -120, width: 1440, height: 960 };
   const original = { x: -940, y: 200, width: 860, height: 580 };
-  const first = photoPosition(screen, original, 1);
-  assert.notDeepEqual(first, photoPosition(screen, original, 1, [first]));
+  const first = windowPosition(screen, original, 1);
+  assert.notDeepEqual(first, windowPosition(screen, original, 1, [first]));
   for (const target of [original, { ...original, x: 500, y: 4000 }]) {
     for (let offset = 1; offset <= 30; offset++) {
-      const { x, y } = photoPosition(screen, target, offset);
+      const { x, y } = windowPosition(screen, target, offset);
       assert.ok(x >= screen.x && x + target.width <= 0);
       assert.ok(y >= screen.y && y + target.height <= 840);
     }
   }
-  assert.deepEqual(photoPosition(screen, screen, 3), { x: -1440, y: -120 });
+  assert.deepEqual(windowPosition(screen, screen, 3), { x: -1440, y: -120 });
+});
+
+test('video windows require registered video IDs, keep playlist context and preserve the batch order', () => {
+  const items = Array.from({ length: 12 }, (_, i) => ({ id: String(i), kind: 'video' }));
+  items.push({ id: 'photo', kind: 'image' });
+  assert.throws(() => planMediaWindows(items, ['0'], 'default', 'audio'));
+  assert.throws(() => planMediaWindows(items, ['photo'], 'all', 'video'));
+  assert.throws(() => planMediaWindows(items, ['0', 'missing'], 'all', 'video'));
+  const selection = items.filter(item => item.kind === 'video').map(item => item.id).reverse();
+  const windows = planMediaWindows(items, selection, 'movies', 'video');
+  assert.equal(windows.length, 8);
+  assert.ok(windows.every(window => window.listId === 'movies'));
+  assert.deepEqual(windows.flatMap(window => window.group || [window.id]), selection);
 });

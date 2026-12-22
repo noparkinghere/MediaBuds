@@ -26,7 +26,8 @@ contextBridge.exposeInMainWorld('mediaBuds', {
   finishSpeedExport: (token, keep) => call('finishSpeedExport', token, keep),
   list: () => call('list'),
   openPhotos: (ids, listId) => call('openPhotos', ids, listId),
-  initialPhoto: () => call('initialPhoto'),
+  openVideos: (ids, listId) => call('openVideos', ids, listId),
+  initialMedia: () => call('initialMedia'),
   editingPhoto: id => call('editingPhoto', id),
   onLibraryChange: callback => {
     const listener = () => callback();

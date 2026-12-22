@@ -32,3 +32,25 @@ test('folder playlist keeps its own directory tree when the same file is importe
   assert.deepEqual(store.getPlaylists()[0].names, {});
   assert.deepEqual(store.getPlaylists()[0].folders, ['Season 1', 'Season 1/Disc 1', '空目录']);
 });
+
+test('successive Explorer imports append once without losing changes from other players', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mediabuds-open-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const store = new MediaStore(path.join(root, 'data'));
+  const paths = ['first.mp4', '第二个.mp4', 'third.webm'].map(name => path.join(root, name));
+  for (const file of paths) fs.writeFileSync(file, 'video');
+  store.savePlaylists([{ id: 'default', name: '默认播放列表', mediaIds: [] }]);
+  const [first] = store.importForPlayback([paths[0]]);
+  const lists = store.getPlaylists();
+  lists[0].names[first.id] = 'Custom title';
+  lists[0].paths[first.id] = 'Season 1';
+  store.savePlaylists(lists);
+  const [, second, third] = store.importForPlayback(paths);
+  const revision = store.revision;
+  store.importForPlayback([paths[1]]);
+  assert.equal(store.revision, revision);
+  const [list] = store.getPlaylists();
+  assert.deepEqual(list.mediaIds, [first.id, second.id, third.id]);
+  assert.equal(list.names[first.id], 'Custom title');
+  assert.equal(list.paths[first.id], 'Season 1');
+});

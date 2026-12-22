@@ -39,7 +39,7 @@ In **Settings → Video playback**, choose a default speed from 0.5× to 3×. En
 
 To move preferences to another installation, open **Settings → Backup & restore**. Choose a password (12–256 characters) or generate a key, save the credential separately, and export `MediaBuds-preferences.json`. On the destination device, choose the same method, enter the credential, import the file, and review the preview before restoring. Windows file associations require separate confirmation under **Default apps**.
 
-The [backup format](docs/portable-config.md) covers language, theme, video preferences, music playback order, equalizer levels, and default app selections. Transfer playlists separately as described below. No media, library history, or sign-in information is bundled.
+The [backup format](docs/portable-config.md) covers language, theme, video speed and multi-window preferences, music playback order, equalizer levels, and default app selections. Transfer playlists separately as described below. No media, library history, or sign-in information is bundled.
 
 ## Organizing a library
 
@@ -57,12 +57,19 @@ Compact mode fills the window while preserving the video aspect ratio. If the wi
 
 On Windows, drag the video to move the compact window. A single click toggles playback and a double-click toggles full screen. Scroll to change the volume by ten percentage points per step. Hold Ctrl while scrolling to zoom around the pointer.
 
+#### Open several videos on Windows
+
+Open a second video from File Explorer while the first is playing. Each video plays in its own window, with independent playback position, volume, zoom and full-screen controls. You can also select several videos in **Import files**. In the library or a playlist, Ctrl+click a video or choose **Open in new window** from its context menu. Regular clicks still browse in place.
+
+**Settings → Video playback → Open videos in separate windows** starts enabled. Switch it off to reuse the most recently active player for new videos. Existing windows stay open, and the setting is saved across restarts. Image windows remain independent. For a large batch, MediaBuds starts up to eight additional windows per request and queues overflow videos in the last window.
+
 #### Local video shortcuts
 
 | Key | Action |
 | --- | --- |
 | Space | Play or pause |
 | ← / → | Seek backward or forward five seconds. Hold to repeat. |
+| Alt + ← / → | Pause and step back or forward one frame per press. |
 | ↑ / ↓ | Raise or lower volume by ten percentage points |
 | Shift + ← / → | Play the previous or next item |
 | F or Enter | Toggle full screen |
@@ -73,6 +80,8 @@ On Windows, drag the video to move the compact window. A single click toggles pl
 | E | Add to Favorites |
 | R | Reset volume, speed, zoom, and window size while keeping the current position |
 | H | Show or dismiss shortcut help in the Windows compact player |
+
+For precise review, right-click or long-press the video and select **Previous frame** or **Next frame**. Press Space to resume. Copying or saving a still uses the displayed frame. Frame stepping depends on the local file's timestamps and the device's decoding support. Embedded online players use their own controls.
 
 ### Music and lyrics
 

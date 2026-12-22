@@ -16,10 +16,14 @@ const originalDescriptions = {
   'features.video.remember': 'Remember speed changes made during playback',
   'features.defaultApps': 'Windows file extensions to review before applying, or null'
 };
-const descriptions = {
+const musicDescriptions = {
   ...originalDescriptions,
   'features.music.mode': 'Playback order in the music queue',
   'features.music.bands': 'Five equalizer gains in dB, from low to high frequencies'
+};
+const descriptions = {
+  ...musicDescriptions,
+  'features.video.multiWindow': 'Play local videos in separate Windows player windows'
 };
 export const musicModes = ['sequence', 'repeat', 'one', 'shuffle'];
 export function validMusic(music) {
@@ -42,11 +46,12 @@ export function validExtensions(value) {
 }
 function validate(data, hasTheme) {
   fields(data, ['appId', 'key', 'schemaVersion', 'config', 'supportedSchemaVersions', 'descriptions']);
-  check(data.appId === appId && data.key === key && [1, 2].includes(data.schemaVersion));
+  check(data.appId === appId && data.key === key && [1, 2, 3].includes(data.schemaVersion));
   const legacy = data.schemaVersion === 1;
   check(Array.isArray(data.supportedSchemaVersions) && data.supportedSchemaVersions.length === data.schemaVersion &&
     data.supportedSchemaVersions.every((version, index) => version === index + 1));
-  fields(data.descriptions, Object.keys(legacy ? originalDescriptions : descriptions));
+  const hasWindowPreference = data.schemaVersion >= 3;
+  fields(data.descriptions, Object.keys(legacy ? originalDescriptions : hasWindowPreference ? descriptions : musicDescriptions));
   check(Object.values(data.descriptions).every(v => typeof v === 'string' && v.length <= 400));
   const c = data.config;
   fields(c, ['exportedWith', 'theme', 'language', 'features']);
@@ -55,7 +60,8 @@ function validate(data, hasTheme) {
   fields(c.features, legacy ? ['video', 'defaultApps'] : ['video', 'music', 'defaultApps']);
   if (!legacy) check(validMusic(c.features.music));
   const { video, defaultApps } = c.features;
-  fields(video, ['rate', 'remember']);
+  fields(video, hasWindowPreference ? ['rate', 'remember', 'multiWindow'] : ['rate', 'remember']);
+  if (hasWindowPreference) check(typeof video.multiWindow === 'boolean');
   check(typeof video.remember === 'boolean' && rates.includes(video.rate));
   check(defaultApps === null || validExtensions(defaultApps));
   return c;
@@ -89,7 +95,7 @@ async function derive(method, secret, salt) {
 const aad = method => utf8.encode(JSON.stringify([format, 1, 'file', method]));
 
 export async function seal(settings, method, secret, hasTheme) {
-  const data = { appId, key, schemaVersion: 2, supportedSchemaVersions: [1, 2], descriptions,
+  const data = { appId, key, schemaVersion: 3, supportedSchemaVersions: [1, 2, 3], descriptions,
     config: { exportedWith: APP_VERSION, ...settings } };
   validate(data, hasTheme);
   const raw = utf8.encode(JSON.stringify(data));

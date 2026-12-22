@@ -109,8 +109,9 @@ dialog.app-dialog::backdrop { background: #06101085; }
 }
 
 .video-view { display: flex; flex-direction: column; background: #090c0e; color: #fff; }
+.video-step-frame { pointer-events: none; }
 .video-viewport { position: relative; flex: 1; min-height: 0; overflow: hidden; }
-.video-view video { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; }
+.video-view :is(video, .video-step-frame) { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; }
 .video-view .av-controls { background: #101518; }
 .video-view .av-controls input { accent-color: #fff; }
 .video-view .av-controls select { border-color: #ffffff36; color: #fff; }
@@ -237,7 +238,7 @@ body.media-focus[data-media-kind="video"] .video-viewport {
   position: absolute;
   inset: 0;
 }
-body.media-focus[data-media-kind="video"] .video-view video { object-fit: cover; }
+body.media-focus[data-media-kind="video"] .video-view :is(video, .video-step-frame) { object-fit: cover; }
 body.custom-window.media-focus[data-media-kind="video"] .player-header { -webkit-app-region: no-drag; user-select: none; }
 body.media-focus[data-media-kind="video"] .player-header {
   position: absolute;

@@ -6,7 +6,7 @@ const { spawn } = require('node:child_process');
 const { Readable } = require('node:stream');
 const { MediaStore } = require('./store');
 const { collectMedia } = require('./folder');
-const { mediaPathsFromArgs, planPhotoWindows, photoPosition } = require('./external-open');
+const { mediaPathsFromArgs, planMediaWindows, windowPosition } = require('./external-open');
 const { createAssociationGuide } = require('./association-guide');
 const { createBilibili } = require('./bilibili');
 const { createSpeedOutput } = require('./media-output');
@@ -39,12 +39,16 @@ else {
     const sources = mediaPathsFromArgs(commandLine.slice(1));
     for (const source of sources) pendingOpenPaths.add(source);
     if (mainWindow && !mainWindow.isDestroyed()) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
-      mainWindow.webContents.send('mediabuds:external-open');
+      if (sources.length) mainWindow.webContents.send('mediabuds:external-open');
+      else activatePlayer(mainWindow);
     }
   });
+}
+function activatePlayer(win) {
+  if (externalOpenSmoke && !win.isVisible() && !win.isMinimized()) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
 }
 function bindHandler(win, method, operation) {
   win.webContents.ipc.handle(`mediabuds:${method}`, async (event, ...args) => {
@@ -52,6 +56,7 @@ function bindHandler(win, method, operation) {
     try {
       const result = await operation(...args);
       if (method === 'savePlaylists' || (method === 'remove' && result) ||
+          ((method === 'takePendingOpen' || method === 'importFiles') && result.length) ||
           (method === 'mediaFile' && args[1] === 'siblings')) {
         for (const peer of playerWindows) if (peer !== win && !peer.isDestroyed())
           peer.webContents.send('mediabuds:library-changed');
@@ -70,17 +75,35 @@ async function waitForLayout(window, layout) {
   const state = await window.webContents.executeJavaScript('({ width: innerWidth, height: innerHeight, classes: document.body.className, theme: document.documentElement.dataset.theme })');
   throw new Error(`${layout === 'mobile' ? '竖屏' : '横屏'}布局未激活：${JSON.stringify(state)}`);
 }
-function createWindow(photo = null) {
+function createWindow(initial = null, opener = null) {
   const smoke = process.argv.includes('--smoke-test') || uiSmoke || externalOpenSmoke;
+  let bounds = defaultWindowSize;
+  if (initial?.kind === 'video') {
+    const origin = opener.isMinimized() ? opener.getNormalBounds() : opener.getBounds();
+    const area = screen.getDisplayMatching(origin).workArea;
+    const margin = Math.min(48, Math.floor(Math.min(area.width, area.height) * 0.06));
+    const target = {
+      x: origin.x, y: origin.y,
+      width: Math.min(defaultWindowSize.width, Math.max(320, area.width - margin)),
+      height: Math.min(defaultWindowSize.height, Math.max(300, area.height - margin))
+    };
+    const occupied = [...playerWindows].filter(peer => !peer.isDestroyed()).map(peer => peer.getBounds());
+    bounds = { ...target, ...windowPosition(area, target, initial.offset, occupied) };
+  }
   const window = new BrowserWindow({
-    show: !smoke && !photo, ...defaultWindowSize, minWidth: 320, minHeight: 300,
+    show: !smoke && !initial, ...bounds, minWidth: 320, minHeight: 300,
     frame: process.platform !== 'win32',
     backgroundColor: '#101318', title: 'MediaBuds', icon: path.join(__dirname, '..', 'assets', 'app.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: !smoke }
   });
   playerWindows.add(window);
   mainWindow ??= window;
-  registerWindowActions(window, photo);
+  registerWindowActions(window, initial);
+  window.on('focus', () => {
+    // When single-window video playback is selected, reuse the last active
+    // player. Already queued file requests still belong to their receiver.
+    if (!pendingOpenPaths.size) mainWindow = window;
+  });
   window.on('closed', () => {
     playerWindows.delete(window);
     if (mainWindow !== window) return;
@@ -91,7 +114,7 @@ function createWindow(photo = null) {
   window.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
-  if (photo) {
+  if (initial) {
     if (!smoke) window.once('ready-to-show', () => window.show());
     return;
   }
@@ -357,6 +380,10 @@ function createWindow(photo = null) {
         }
         find('#theme-grid [data-theme-mode=sky]').click();
         find('[data-page=playback]').click();
+        const multiWindow = find('#video-multi-window');
+        if (!multiWindow.checked || !multiWindow.getBoundingClientRect().width)
+          throw new Error('Video windows should be enabled by default');
+        multiWindow.click();
         const rate = find('#video-rate');
         rate.value = '1.5';
         rate.dispatchEvent(new Event('change'));
@@ -381,15 +408,16 @@ function createWindow(photo = null) {
         await wait(() => !find('#export-config').disabled);
         musicPreferences.set({ mode: 'sequence', bands: [0, 0, 0, 0, 0] });
         find('#theme-grid [data-theme-mode=rose]').click();
+        multiWindow.click();
         find('#remember-rate').click();
         rate.value = '1';
         rate.dispatchEvent(new Event('change'));
         find('#import-config').click();
         await wait(() => !find('#config-preview').hidden);
-        if (rate.value !== '1' || mode.value !== 'sequence' || bass.value !== '0' || document.documentElement.dataset.theme !== 'rose')
+        if (!multiWindow.checked || rate.value !== '1' || mode.value !== 'sequence' || bass.value !== '0' || document.documentElement.dataset.theme !== 'rose')
           throw new Error('Import applied before confirmation');
         find('#restore-config').click();
-        if (rate.value !== '2' || !find('#remember-rate').checked || document.documentElement.dataset.theme !== 'sky' ||
+        if (multiWindow.checked || videoPreferences.get().multiWindow || rate.value !== '2' || !find('#remember-rate').checked || document.documentElement.dataset.theme !== 'sky' ||
             mode.value !== 'one' || bass.value !== '3' || find('#listen-mode').value !== 'one' ||
             JSON.parse(localStorage.getItem('mediabuds-video')).rate !== 2)
           throw new Error('Failed to restore portable preferences');
@@ -488,7 +516,7 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
 
 // Bind privileged operations to the app's own top-level renderer. Every player has its
 // own dialog owner, compact bounds, web player, drag state and export job.
-function registerWindowActions(owner, photo) {
+function registerWindowActions(owner, initial) {
   const handle = (method, operation) => bindHandler(owner, method, operation);
   let windowDrag;
   const bilibili = createBilibili({ dialog, getWindow: () => owner });
@@ -507,12 +535,16 @@ function registerWindowActions(owner, photo) {
     else if (store.items.some(item => item.id === id && item.kind === 'image')) photoEdits.set(owner, id);
     else throw new Error('图片不在媒体库中');
   });
-  handle('initialPhoto', () => photo);
-  handle('openPhotos', (ids, listId) => {
-    const requests = planPhotoWindows(store.items, ids, listId);
-    for (const request of requests) createWindow({ ...request, offset: playerWindows.size });
+  handle('initialMedia', () => initial);
+  function openPlayers(kind, ids, listId) {
+    const requests = planMediaWindows(store.items, ids, listId, kind);
+    for (const request of requests) {
+      createWindow({ ...request, kind, offset: playerWindows.size }, owner);
+    }
     return requests.length;
-  });
+  }
+  handle('openPhotos', (ids, listId) => openPlayers('image', ids, listId));
+  handle('openVideos', (ids, listId) => openPlayers('video', ids, listId));
   const pictureDialog = externalOpenSmoke ? {
     showSaveDialog: async (_window, options) => ({
       filePath: path.join(app.getPath('userData'), 'output' + path.extname(options.defaultPath))
@@ -558,7 +590,7 @@ function registerWindowActions(owner, photo) {
   });
   handle('associationInfo', () => ({
     available: associationGuide.available,
-    welcome: !uiSmoke && !basicSmoke && !externalOpenSmoke && !photo && !pendingOpenPaths.size && associationGuide.needsWelcome()
+    welcome: !uiSmoke && !basicSmoke && !externalOpenSmoke && !initial && !pendingOpenPaths.size && associationGuide.needsWelcome()
   }));
   handle('loadDefaults', () => associationGuide.load());
   handle('applyDefaults', extensions => associationGuide.apply(owner, extensions));
@@ -597,9 +629,9 @@ function registerWindowActions(owner, photo) {
     const position = (axis, size, length) => Math.round(Math.max(area[axis], Math.min(area[axis] + area[size] - length,
       bounds[axis] + (center ? (bounds[size] - length) / 2 : 0))));
     const target = { width, height, x: position('x', 'width', width), y: position('y', 'height', height) };
-    if (photo && center && mode === 'image') {
+    if (initial?.kind === 'image' && center && mode === 'image') {
       const occupied = [...playerWindows].filter(peer => peer !== win && !peer.isDestroyed()).map(peer => peer.getBounds());
-      Object.assign(target, photoPosition(area, target, photo.offset, occupied));
+      Object.assign(target, windowPosition(area, target, initial.offset, occupied));
     }
     win.setBounds(target);
   });
@@ -616,7 +648,8 @@ function registerWindowActions(owner, photo) {
   owner.webContents.ipc.handle('mediabuds:windowAction', (event, action) => {
     const window = BrowserWindow.fromWebContents(event.sender);
     if (!window || window !== owner || event.senderFrame !== event.sender.mainFrame) return;
-    if (action === 'minimize') window.minimize();
+    if (action === 'activate') activatePlayer(window);
+    else if (action === 'minimize') window.minimize();
     else if (action === 'maximize') {
       if (window.isMaximized()) window.unmaximize();
       else window.maximize();
@@ -660,11 +693,11 @@ function registerWindowActions(owner, photo) {
     if (owner !== mainWindow) return [];
     const sources = [...pendingOpenPaths];
     pendingOpenPaths.clear();
-    return store.import(sources);
+    return store.importForPlayback(sources);
   });
   handle('importFiles', async (language) => {
     const result = await dialog.showOpenDialog(owner, { properties: ['openFile', 'multiSelections'], filters: [{ name: language === 'en' ? 'Media files' : '媒体文件', extensions: Object.values(mediaExtensions).flat() }] });
-    return result.canceled ? [] : store.import(result.filePaths);
+    return result.canceled ? [] : store.importForPlayback(result.filePaths);
   });
   handle('importFolder', async () => {
     if (uiSmoke) {

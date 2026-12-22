@@ -13,7 +13,7 @@ const portable = vm.runInNewContext(source + '\nportable', {
 const hasTheme = theme => theme === 'sky';
 const settings = {
   theme: 'sky', language: 'en',
-  features: { video: { rate: 1.5, remember: true }, defaultApps: ['mp4', 'flac'], music: { mode: 'shuffle', bands: [4, 1, 0, -2, 3] } }
+  features: { video: { rate: 1.5, remember: true, multiWindow: false }, defaultApps: ['mp4', 'flac'], music: { mode: 'shuffle', bands: [4, 1, 0, -2, 3] } }
 };
 const from64 = value => Buffer.from(value, 'base64url');
 
@@ -34,8 +34,8 @@ for (const method of ['password', 'key']) {
     const plaintext = gunzipSync(Buffer.concat([decipher.update(from64(file.ciphertext)), decipher.final()]));
     const document = JSON.parse(plaintext);
     assert.equal(document.appId, 'cn.allarge.mediabuds');
-    assert.equal(document.schemaVersion, 2);
-    assert.deepEqual(document.supportedSchemaVersions, [1, 2]);
+    assert.equal(document.schemaVersion, 3);
+    assert.deepEqual(document.supportedSchemaVersions, [1, 2, 3]);
     assert.deepEqual(document.config, { exportedWith: version, ...settings });
     const restored = await portable.restore(file, method, secret, hasTheme);
     assert.deepEqual(JSON.parse(JSON.stringify(restored)), document.config);
@@ -45,19 +45,25 @@ for (const method of ['password', 'key']) {
     await assert.rejects(restore({ ...file, tag: Buffer.alloc(16).toString('base64url') }));
     await assert.rejects(restore({ ...file, unknown: true }));
     await assert.rejects(restore({ ...file, version: 2 }));
-    const legacy = JSON.parse(JSON.stringify(document));
-    legacy.schemaVersion = 1;
-    legacy.supportedSchemaVersions = [1];
-    delete legacy.config.features.music;
-    delete legacy.descriptions['features.music.mode'];
-    delete legacy.descriptions['features.music.bands'];
-    const legacyNonce = crypto.randomBytes(12);
-    const writer = crypto.createCipheriv('aes-256-gcm', key, legacyNonce);
-    writer.setAAD(aad);
-    const encoded = Buffer.concat([writer.update(gzipSync(JSON.stringify(legacy))), writer.final()]);
-    const old = await restore({ ...file, nonce: legacyNonce.toString('base64url'),
-      tag: writer.getAuthTag().toString('base64url'), ciphertext: encoded.toString('base64url') });
-    assert.deepEqual(JSON.parse(JSON.stringify(old)), legacy.config);
+    for (const schemaVersion of [1, 2]) {
+      const legacy = JSON.parse(JSON.stringify(document));
+      legacy.schemaVersion = schemaVersion;
+      legacy.supportedSchemaVersions.length = schemaVersion;
+      delete legacy.config.features.video.multiWindow;
+      delete legacy.descriptions['features.video.multiWindow'];
+      if (schemaVersion === 1) {
+        delete legacy.config.features.music;
+        delete legacy.descriptions['features.music.mode'];
+        delete legacy.descriptions['features.music.bands'];
+      }
+      const legacyNonce = crypto.randomBytes(12);
+      const writer = crypto.createCipheriv('aes-256-gcm', key, legacyNonce);
+      writer.setAAD(aad);
+      const encoded = Buffer.concat([writer.update(gzipSync(JSON.stringify(legacy))), writer.final()]);
+      const old = await restore({ ...file, nonce: legacyNonce.toString('base64url'),
+        tag: writer.getAuthTag().toString('base64url'), ciphertext: encoded.toString('base64url') });
+      assert.deepEqual(JSON.parse(JSON.stringify(old)), legacy.config);
+    }
     for (const invalid of [
       ...[{ mode: 'future', bands: [0, 0, 0, 0, 0] }, { mode: 'one', bands: [1, 2, 3, 4, 13] },
         { mode: 'one', bands: [] }, null].map(music =>
@@ -66,7 +72,10 @@ for (const method of ['password', 'key']) {
       { ...document, config: { ...document.config, theme: 'system' } },
       { ...document, config: { ...document.config, password: 'no' } },
       { ...document, config: { ...document.config, features: { ...settings.features, defaultApps: ['exe'] } } },
-      { ...document, config: { ...document.config, features: { ...settings.features, video: { rate: 99, remember: true } } } },
+      { ...document, config: { ...document.config, features: { ...settings.features, video: { ...settings.features.video, rate: 99 } } } },
+      { ...document, config: { ...document.config, features: { ...settings.features, video: { rate: 1, remember: true } } } },
+      { ...document, config: { ...document.config, features: { ...settings.features,
+        video: { ...settings.features.video, multiWindow: 'false' } } } },
       { ...document, padding: 'x'.repeat(70000) }
     ]) {
       const nonce = crypto.randomBytes(12);

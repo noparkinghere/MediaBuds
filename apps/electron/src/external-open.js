@@ -14,20 +14,21 @@ function mediaPathsFromArgs(args) {
 }
 
 // A bulk selection should never start hundreds of Chromium renderers. The last
-// window holds the remaining selection as a navigable sheet, in request order.
-function planPhotoWindows(items, ids, listId) {
+// window keeps overflow items together for browsing in request order.
+function planMediaWindows(items, ids, listId, kind) {
+  if (kind !== 'video' && kind !== 'image') throw new Error('无效的媒体选择');
   if (!Array.isArray(ids) || !ids.length || typeof listId !== 'string' || listId.length > 80)
-    throw new Error('无效的图片选择');
-  const available = new Set(items.filter(item => item.kind === 'image').map(item => item.id));
+    throw new Error('无效的媒体选择');
+  const available = new Set(items.filter(item => item.kind === kind).map(item => item.id));
   const selection = [...new Set(ids)];
-  if (selection.some(id => !available.has(id))) throw new Error('图片不在媒体库中');
+  if (selection.some(id => !available.has(id))) throw new Error(kind === 'video' ? '视频不在媒体库中' : '图片不在媒体库中');
   const limit = 8;
   return selection.slice(0, limit).map((id, i) => ({
     id, listId, group: i === limit - 1 && selection.length > limit ? selection.slice(i) : null
   }));
 }
 
-function photoPosition(area, target, offset, occupied = []) {
+function windowPosition(area, target, offset, occupied = []) {
   const place = (origin, length, start, size, cascade) => {
     const space = Math.max(0, length - size);
     const step = Math.min(32, Math.ceil(space / 9));
@@ -35,7 +36,7 @@ function photoPosition(area, target, offset, occupied = []) {
     return origin + (base + cascade * step) % (space + 1);
   };
   // Closing an earlier window can leave a gap. Prefer an unoccupied position
-  // so that opening the next file does not completely cover another image.
+  // so that opening the next file does not completely cover another window.
   let result;
   for (let i = 0; i < 9; i++) {
     const cascade = (offset + i - 1) % 9 + 1;
@@ -47,4 +48,4 @@ function photoPosition(area, target, offset, occupied = []) {
   return result;
 }
 
-module.exports = { mediaPathsFromArgs, planPhotoWindows, photoPosition };
+module.exports = { mediaPathsFromArgs, planMediaWindows, windowPosition };

@@ -26,7 +26,7 @@
   let activeList = 'default';
   let initialRefresh = true;
   let queueListId = 'all';
-  let photoGroup = null;
+  let windowGroup = null;
   let selected = null;
   let filter = 'all';
   let mediaExpanded = true;
@@ -46,6 +46,7 @@
   const actions = { adjacent, fullscreen: toggleFullscreen, notify, speedExporter,
     api, bindContextMenu, showMenu, locationActions, queueItems, mediaTitle,
     openPhoto: id => api.openPhotos([id], queueListId),
+    windowActions: item => windowActions(item, queueListId),
     isCurrent: id => selected?.id === id, pick: id => select(id),
     lyrics: api.lyrics, playTrack: (id, rewind = false) => select(id, { autoplay: true, rewind }),
     async importSiblings(id) {
@@ -53,7 +54,7 @@
       await refresh();
       if (selected?.id !== id || !items?.length) return;
       items.sort((a, b) => nameSort.compare(a.name, b.name));
-      photoGroup = null;
+      windowGroup = null;
       await addImportedList(items, [], 'folder', id);
       notify(i18n.en ? 'Photos in folder: ' + items.length : '同目录图片共 ' + items.length + ' 张');
     },
@@ -123,7 +124,7 @@
     activeView = null;
     selected = null;
     queueListId = 'all';
-    photoGroup = null;
+    windowGroup = null;
     showView();
     setFocused(false);
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -136,7 +137,7 @@
     const kind = activeView === views.online ? 'online' : selected?.kind || '';
     for (const view of Object.keys(views)) $(`${view}-view`).hidden = kind !== view;
     document.body.dataset.mediaKind = kind;
-    if (kind !== 'image') document.title = 'MediaBuds';
+    if (!['image', 'video'].includes(kind)) document.title = 'MediaBuds';
     $('stage').parentElement.classList.toggle('hidden', Boolean(kind));
     for (const id of ['close-current', 'favorite-button', 'add-to-list'])
       $(id).classList.toggle('hidden', !selected);
@@ -182,9 +183,9 @@
     if (selected) setFocused(enter);
   }
   function queueItems() {
-    if (photoGroup?.includes(selected?.id)) {
+    if (windowGroup?.includes(selected?.id)) {
       const byId = new Map(records.map(item => [item.id, item]));
-      return photoGroup.map(id => byId.get(id)).filter(item => item?.kind === 'image');
+      return windowGroup.map(id => byId.get(id)).filter(item => item?.kind === selected.kind);
     }
     const items = queueListId === 'all' ? visibleRecords() : treeSorted(listItems(listFor(queueListId)));
     return items.filter((item) => item.kind === selected?.kind);
@@ -195,7 +196,7 @@
     const queue = queueItems();
     const index = queue.findIndex((item) => item.id === selected.id);
     const name = mediaTitle(selected);
-    if (selected.kind === 'image') document.title = name + ' · MediaBuds';
+    if (selected.kind === 'image' || selected.kind === 'video') document.title = name + ' · MediaBuds';
     $('track-title').textContent = name;
     $('track-title').title = name;
     activeView.setTitle?.(name);
@@ -467,8 +468,8 @@
       copy.append(title, detail);
       button.append(icon, copy);
       button.addEventListener('click', event => {
-        if (openModifiedPhoto(event, item, 'all')) return;
-        photoGroup = null;
+        if (openModifiedMedia(event, item, 'all')) return;
+        windowGroup = null;
         queueListId = 'all';
         const now = performance.now();
         const key = `all:${item.id}`;
@@ -527,8 +528,8 @@
         name.textContent = item.name;
         button.append(icon, name);
         button.addEventListener('click', event => {
-          if (openModifiedPhoto(event, item, list.id)) return;
-          photoGroup = null;
+          if (openModifiedMedia(event, item, list.id)) return;
+          windowGroup = null;
           queueListId = list.id;
           const now = performance.now();
           const key = `${list.id}:${item.id}`;
@@ -601,52 +602,69 @@
     updateViewQueue();
     renderPlaylists(); renderList(); renderTree(); updateFavoriteButton();
   }
-  // The existing click and arrow gestures browse in place. A new file-open request
-  // must not change an image that is already being viewed or edited.
+  // Single/double clicks and next/previous stay in the active player. Only file
+  // opens and explicit new-window actions can start additional players.
   async function openImported(added, external) {
     const first = added[0];
     const photos = added.filter(item => item.kind === 'image');
-    const keep = api.openPhotos && selected?.kind === 'image' && first.kind === 'image';
+    const splitVideos = videoWindowsEnabled();
+    const videos = splitVideos ? added.filter(item => item.kind === 'video') : [];
+    const separate = kind => kind === 'image' ? Boolean(api.openPhotos) : kind === 'video' && splitVideos;
+    const keep = separate(first.kind) && separate(selected?.kind);
     if (!keep) {
       const editor = document.querySelector('dialog.picture-editor[open]');
       if (editor) await new Promise(resolve => editor.addEventListener('close', resolve, { once: true }));
       if (!api.openPhotos && first.kind === 'image') {
         // Mobile shells share a single WebView. Keep the open photos in order.
-        const prior = selected?.kind === 'image' ? photoGroup || [selected.id] : [];
-        photoGroup = [...new Set([...prior, ...photos.map(item => item.id)])];
-        if (photoGroup.length < 2) photoGroup = null;
-      } else photoGroup = null;
-      if (external && settings.open) settings.close();
+        const prior = selected?.kind === 'image' ? windowGroup || [selected.id] : [];
+        windowGroup = [...new Set([...prior, ...photos.map(item => item.id)])];
+        if (windowGroup.length < 2) windowGroup = null;
+      } else windowGroup = null;
+      if (external) {
+        if (settings.open) settings.close();
+        // Reveal the receiver only for a reused window. A new player should
+        // leave a minimized or fullscreen video in its previous state.
+        await api.windowAction?.('activate');
+      }
       queueListId = 'default';
       const focus = external || added.length === 1 || first.kind === 'video';
       await select(first.id, { autoplay: focus && first.kind !== 'image', focus });
     }
-    if (api.openPhotos) {
-      const ids = photos.filter(item => keep || first.id !== item.id).map(item => item.id);
-      if (ids.length) await api.openPhotos(ids, 'default');
-    }
+    const extraIds = items => items.filter(item => keep || first.id !== item.id).map(item => item.id);
+    const imageIds = extraIds(photos);
+    const videoIds = extraIds(videos);
+    if (imageIds.length && api.openPhotos) await api.openPhotos(imageIds, 'default');
+    if (videoIds.length) await api.openVideos(videoIds, 'default');
   }
   async function importFiles() {
     try {
       const added = await api.importFiles();
       await refresh();
       if (added?.length) {
-        await addToDefault(added);
         activeList = 'default';
         expandedListIds.add('default');
         setMediaExpanded(false);
-        await savePlaylists();
+        await addToDefault(added);
+        renderPlaylists(); renderTree();
         await openImported(added, false);
         notify((i18n.en ? `Files imported: ${added.length}` : `已导入 ${added.length} 个文件`));
       }
     } catch (error) { notify(error.message || String(error)); }
   }
-  function addToDefault(items) {
+  async function addToDefault(items) {
+    // Desktop imports already updated the shared list in the main process.
+    // Mobile shells and newly initialized lists still need the missing entries.
     const list = listFor('default');
     if (!list) return;
+    const ids = new Set(list.mediaIds);
     for (const item of items) {
-      if (!list.mediaIds.includes(item.id)) list.mediaIds.push(item.id);
+      if (ids.has(item.id)) continue;
+      ids.add(item.id);
       list.paths[item.id] = '';
+    }
+    if (ids.size !== list.mediaIds.length) {
+      list.mediaIds = [...ids];
+      await savePlaylists();
     }
   }
   async function addImportedList(items, folders, type, firstId) {
@@ -836,15 +854,25 @@
       ? [{ label: t('打开文件所在位置'), run: () => api.showInFolder(id) }]
       : [];
   }
-  function openModifiedPhoto(event, item, listId) {
-    if (!api.openPhotos || item.kind !== 'image' || !(event.ctrlKey || event.metaKey)) return false;
+  function videoWindowsEnabled() {
+    return typeof api.openVideos === 'function' && videoPreferences.get().multiWindow;
+  }
+  function windowOpener(item) {
+    if (item.kind === 'image') return api.openPhotos;
+    if (item.kind === 'video' && videoWindowsEnabled()) return api.openVideos;
+  }
+  function openModifiedMedia(event, item, listId) {
+    if (!(event.ctrlKey || event.metaKey)) return false;
+    const open = windowOpener(item);
+    if (!open) return false;
     lastPlaylistClick = null;
-    api.openPhotos([item.id], listId).catch(error => notify(error.message));
+    open([item.id], listId).catch(error => notify(error.message));
     return true;
   }
-  function photoActions(item, listId) {
-    return api.openPhotos && item.kind === 'image' ? [
-      { label: t('在新窗口打开'), hint: t('Ctrl + 单击'), run: () => api.openPhotos([item.id], listId) }
+  function windowActions(item, listId) {
+    const open = windowOpener(item);
+    return open ? [
+      { label: t('在新窗口打开'), hint: t('Ctrl + 单击'), run: () => open([item.id], listId) }
     ] : [];
   }
   function fileActions(listId, mediaId) {
@@ -852,7 +880,7 @@
     const item = records.find((record) => record.id === mediaId);
     if (!list || !item) return [];
     return [
-      ...photoActions(item, listId),
+      ...windowActions(item, listId),
       ...locationActions(mediaId),
       ...views.audio.queueActions(item),
       { label: t('重命名文件'), run: () => renameFile(listId, mediaId) },
@@ -872,7 +900,7 @@
   }
   function libraryActions(item) {
     return [
-      ...photoActions(item, 'all'),
+      ...windowActions(item, 'all'),
       ...locationActions(item.id),
       ...views.audio.queueActions(item),
       { label: t('加入当前播放列表'), run: async () => {
@@ -1133,7 +1161,11 @@
       return;
     }
     const control = target?.closest('button, input[type="range"], select');
-    if (activeView === views.video && event.code === 'Space' && !event.shiftKey &&
+    // A play/pause click leaves the button focused. Keep horizontal seeking
+    // available there, while sliders and selects retain their own arrow keys.
+    const seekFromButton = control?.matches('#video-view button') && !event.shiftKey &&
+      (event.code === 'ArrowLeft' || event.code === 'ArrowRight');
+    if (activeView === views.video && (event.altKey || seekFromButton || (event.code === 'Space' && !event.shiftKey)) &&
         activeView.keydown(event)) {
       event.preventDefault();
       return;
@@ -1145,12 +1177,14 @@
   addEventListener('resize', updateLayout);
   updateLayout();
   const ready = refresh().then(async () => {
-    const initial = await api.initialPhoto?.();
+    const initial = await api.initialMedia?.();
     if (!initial) return;
     queueListId = listFor(initial.listId)?.mediaIds.includes(initial.id) ? initial.listId : 'all';
-    photoGroup = initial.group;
-    await select(initial.id, { focus: true });
-    if (photoGroup && selected) views.image.gallery();
+    windowGroup = initial.group;
+    await select(initial.id, { focus: true, autoplay: initial.kind === 'video' });
+    if (windowGroup && selected?.kind === 'image') views.image.gallery();
+    if (windowGroup && selected?.kind === 'video')
+      notify(i18n.en ? windowGroup.length + ' videos queued in this window' : '此窗口已加入 ' + windowGroup.length + ' 个视频');
   });
   let externalOpen = Promise.resolve();
   function scheduleExternalOpen() {
@@ -1160,8 +1194,7 @@
       const added = await api.takePendingOpen();
       if (!added.length) return;
       await refresh();
-      addToDefault(added);
-      await savePlaylists();
+      await addToDefault(added);
       await openImported(added, true);
     }).catch((error) => notify(error.message || String(error)));
   }

@@ -4,7 +4,7 @@ import exifr from 'exifr/dist/lite.esm.mjs';
 // Reading tags must not download an entire song or keep it alive after a track switch.
 const page = 128 * 1024;
 const budget = 8 * 1024 * 1024;
-async function readRange(url, start, end, signal) {
+export async function readRange(url, start, end, signal) {
   // WebView may apply a Range header a second time after our native interceptor.
   // A separate bounded metadata request avoids touching the playback stream.
   const mobile = url.startsWith('https://mediabuds.local/media/');

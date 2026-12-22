@@ -59,6 +59,23 @@ class MediaStore {
     if (added.length) this.save();
     return added.map(({ id, name, kind, size, addedAt, folderPath }) => ({ id, name, kind, size, addedAt, folderPath: folderPath || '' }));
   }
+  importForPlayback(paths) {
+    const added = this.import(paths);
+    if (!added.length) return added;
+    // Add Explorer requests to the latest playlist before returning to any
+    // renderer. Two windows can receive consecutive requests as focus changes.
+    const lists = this.getPlaylists();
+    const list = lists.find(item => item.id === 'default');
+    if (list) {
+      const ids = new Set(list.mediaIds);
+      for (const item of added) ids.add(item.id);
+      if (ids.size !== list.mediaIds.length) {
+        list.mediaIds = [...ids];
+        this.savePlaylists(lists);
+      }
+    }
+    return added;
+  }
   remove(id) {
     const length = this.items.length;
     this.items = this.items.filter((item) => item.id !== id);

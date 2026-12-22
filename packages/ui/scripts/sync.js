@@ -21,21 +21,27 @@ const backup = Buffer.from(buildSync({
     EXTENSIONS: JSON.stringify(Object.values(mediaExtensions).flat())
   }
 }).outputFiles[0].contents);
-const tags = buildSync({
-  entryPoints: [path.join(source, 'media-tags.mjs')], bundle: true, write: false, metafile: true,
-  absWorkingDir: root, format: 'iife', globalName: 'mediaTags', target: 'es2020', minify: true
-});
-const modules = new Set(Object.keys(tags.metafile.inputs).map(input =>
-  input.match(/^node_modules\/(?:@[^/]+\/)?[^/]+/)?.[0]).filter(Boolean));
-const notices = [...modules].sort().map(folder => {
-  const directory = path.join(root, folder);
-  const name = fs.readdirSync(directory).find(file => /^licen[cs]e(\.\w+)?$/i.test(file));
-  return folder.slice('node_modules/'.length) + '\n' +
-    fs.readFileSync(path.join(directory, name), 'utf8').replace(/\r\n/g, '\n').replaceAll('*/', '* /').trim();
-});
+function mediaBundle(entry, globalName, attribution = '') {
+  const build = buildSync({
+    entryPoints: [path.join(source, entry)], bundle: true, write: false, metafile: true,
+    absWorkingDir: root, format: 'iife', globalName, target: 'es2020', minify: true
+  });
+  const modules = new Set(Object.keys(build.metafile.inputs).map(input =>
+    input.match(/^node_modules\/(?:@[^/]+\/)?[^/]+/)?.[0]).filter(Boolean));
+  const notices = [...modules].sort().map(folder => {
+    const directory = path.join(root, folder);
+    const name = fs.readdirSync(directory).find(file => /^licen[cs]e(\.\w+)?$/i.test(file));
+    return folder.slice('node_modules/'.length) + '\n' +
+      fs.readFileSync(path.join(directory, name), 'utf8').replace(/\r\n/g, '\n').replaceAll('*/', '* /').trim();
+  });
+  return Buffer.from('/*\n' + attribution + notices.join('\n\n') + '\n*/\n' + build.outputFiles[0].text);
+}
 const bundles = new Map([
   ['portable.js', backup],
-  ['media-tags.js', Buffer.from('/*\n' + notices.join('\n\n') + '\n*/\n' + tags.outputFiles[0].text)]
+  ['media-tags.js', mediaBundle('media-tags.mjs', 'mediaTags')],
+  ['video-index.js', mediaBundle('video-index.mjs', 'videoIndex',
+    'Mediabunny source https://registry.npmjs.org/mediabunny/-/mediabunny-' +
+    require('../../../package.json').devDependencies.mediabunny + '.tgz\n')]
 ]);
 files.push(...bundles.keys());
 let stale = false;

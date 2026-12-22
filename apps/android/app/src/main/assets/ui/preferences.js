@@ -5,23 +5,36 @@
   const pendingKey = 'mediabuds-imported-defaults';
   const rate = $('video-rate');
   const remember = $('remember-rate');
+  const multiWindow = $('video-multi-window');
+  $('video-window-options').hidden = typeof window.mediaBuds?.openVideos !== 'function';
   for (const value of portable.rates) rate.add(new Option(value + '×', String(value)));
   function setVideo(value, persist = true) {
     if (persist) localStorage.setItem(videoKey, JSON.stringify(value));
     rate.value = String(value.rate);
     remember.checked = value.remember;
+    multiWindow.checked = value.multiWindow !== false;
   }
-  setVideo({ rate: 1, remember: false }, false);
-  try {
-    const saved = JSON.parse(localStorage.getItem(videoKey));
-    if (portable.rates.includes(saved?.rate) && typeof saved.remember === 'boolean') setVideo(saved, false);
-  } catch { /* Storage unavailable or invalid. */ }
-  function currentVideo() { return { rate: Number(rate.value), remember: remember.checked }; }
+  function readVideo() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(videoKey));
+      if (portable.rates.includes(saved?.rate) && typeof saved.remember === 'boolean') return saved;
+    } catch { /* Storage unavailable or invalid. */ }
+    return { rate: 1, remember: false, multiWindow: true };
+  }
+  setVideo(readVideo(), false);
+  // Apply shared defaults to future opens without changing a peer's current speed.
+  window.addEventListener('storage', event => {
+    if (event.key === videoKey || event.key === null) setVideo(readVideo(), false);
+  });
+  function currentVideo() {
+    return { rate: Number(rate.value), remember: remember.checked, multiWindow: multiWindow.checked };
+  }
   function saveVideo(value) {
     try { setVideo(value); } catch { setVideo(value, false); }
   }
   function applySpeed() { document.dispatchEvent(new Event('videoratechange')); }
   rate.addEventListener('change', () => { saveVideo(currentVideo()); applySpeed(); });
+  multiWindow.addEventListener('change', () => saveVideo(currentVideo()));
   remember.addEventListener('change', () => {
     const value = currentVideo();
     const video = document.querySelector('#video-view video');
@@ -32,7 +45,7 @@
   window.videoPreferences = {
     get: currentVideo,
     changed(value) {
-      if (remember.checked && portable.rates.includes(value)) saveVideo({ rate: value, remember: true });
+      if (remember.checked && portable.rates.includes(value)) saveVideo({ ...currentVideo(), rate: value });
     }
   };
 
@@ -136,6 +149,7 @@
           $('config-summary').textContent = ['MediaBuds ' + data.exportedWith, name,
             data.language === 'en' ? 'English' : '简体中文', video.rate + '×',
             t(video.remember ? '记住倍速' : '固定倍速'),
+            ...(video.multiWindow === undefined ? [] : [t(video.multiWindow ? '允许视频多开' : '单窗口播放视频')]),
             ...(data.features.music ? [t('音乐播放模式与均衡器')] : []),
             ...(data.features.defaultApps === null ? [] : [t('默认应用') + ' · ' + data.features.defaultApps.length])
           ].join(' / ');
@@ -157,11 +171,13 @@
     $('restore-config').addEventListener('click', () => {
       if (!candidate || running || defaults.busy()) return;
       const data = candidate;
+      // Backups made before window preferences were added keep the local choice.
+      const video = { multiWindow: multiWindow.checked, ...data.features.video };
       const before = new Map();
       try {
         const entries = [
           ['mediabuds-theme', data.theme], ['mediabuds-language', data.language],
-          [videoKey, JSON.stringify(data.features.video)]
+          [videoKey, JSON.stringify(video)]
         ];
         if (data.features.music) entries.push([musicKey, JSON.stringify(data.features.music)]);
         if (data.features.defaultApps !== null) entries.push([pendingKey, JSON.stringify(data.features.defaultApps)]);
@@ -177,7 +193,7 @@
         status.textContent = t('无法保存配置，请检查本机存储。');
         return;
       }
-      setVideo(data.features.video, false);
+      setVideo(video, false);
       if (data.features.music) musicPreferences.set(data.features.music, false);
       applySpeed();
       document.querySelector('#theme-grid [data-theme-mode="' + data.theme + '"]').click();

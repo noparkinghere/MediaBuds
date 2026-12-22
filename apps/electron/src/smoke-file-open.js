@@ -264,6 +264,9 @@ async function verifySpeedExport(window, kind, filePath) {
 
 async function runExternalOpenSmoke({ app, window, firstPath }) {
   if (!firstPath) throw new Error('缺少首次启动测试文件');
+  if (firstPath.endsWith('.mp4')) return require('./smoke-video-windows')({
+    app, window, firstPath, waitFor, waitForView, openInExistingInstance
+  });
   if (firstPath.endsWith('.png')) return require('./smoke-photo-windows')({
     app, window, firstPath, waitFor, waitForView, openInExistingInstance
   });
@@ -358,6 +361,8 @@ async function runExternalOpenSmoke({ app, window, firstPath }) {
   await verifySpeedExport(window, 'video', videoPath);
   const nextPath = path.join(path.dirname(secondPath), 'video-after.webm');
   fs.copyFileSync(videoPath, nextPath);
+  // Retain the original same-window handoff/episode checks with multi-window mode disabled.
+  await run('document.querySelector("#video-multi-window").click()');
   await openInExistingInstance(app, nextPath);
   await waitForView(window, nextPath, 'video');
   await pressVideoKey(window, 'ArrowLeft', 'ArrowLeft', true);

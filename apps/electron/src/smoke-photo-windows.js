@@ -50,7 +50,9 @@ module.exports = async function checkPhotoWindows({ app, window: first, firstPat
   await waitForView(first, firstPath, 'image');
   await waitForView(second, secondPath, 'image');
   assert.ok(await run(third, "mediaBuds.openPhotos(['missing'], 'all').then(() => false, () => true)"));
-  await run(third, 'document.querySelector("[data-window-action=close]").click()');
+  // The renderer can disappear before it acknowledges the click. The observable
+  // result is the specific window being destroyed, checked with a timeout below.
+  run(third, 'document.querySelector("[data-window-action=close]").click()').catch(() => {});
   await waitFor(first, () => third.isDestroyed(), 'Window close went to the wrong player');
   assert.equal(players().length, 2);
   await run(second, 'document.querySelector(".media-item").dispatchEvent(new MouseEvent("click",{ctrlKey:true,bubbles:true}))');

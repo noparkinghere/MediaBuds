@@ -25,6 +25,13 @@
 - 封面、歌曲标签和内嵌歌词由 [music-metadata](https://github.com/Borewit/music-metadata) 在本机读取。同时识别部分编码器写入 MP3 自定义文本帧和 WebA 音轨标签的歌词。每首歌按 128 KiB 分段，累计最多读取 8 MiB，切歌会取消未完成的读取。超过 6 MiB 的封面会跳过。图片信息使用 [exifr](https://github.com/MikeKovarik/exifr) 读取开头最多 2 MiB 的常用拍摄字段，不展示定位信息。标签缺失或格式不支持时，仍可用文件名浏览和播放。
 - 复读、定时以及歌词时间校准属于当前会话。播放顺序和五段均衡器属于可迁移的用户偏好，格式细节见[配置说明](portable-config.md)。
 
+## 视频多开与逐帧查看
+
+- Windows 使用同一媒体库和多个独立播放器。设置中的视频多开开关控制后续文件打开请求，各窗口共享此偏好。关闭开关不清空其他窗口的播放状态。图片多开继续独立工作。
+- 仅在请求逐帧查看时加载 [Mediabunny](https://mediabunny.dev/guide/media-sinks) 和视频索引。使用分段读取和显示时间戳查找相邻帧，逐帧查看与播放倍速相互独立。MP4、MOV、WebM 和 Matroska 优先读取容器时间表。设备返回了不同画面时，再解码目标帧供显示、复制及保存。其他可播放格式尝试从播放器读取画面时间戳。
+- [VideoFrame](https://www.w3.org/TR/webcodecs/#videoframe-interface) 提供实际解码画面时间。连续按键按次序处理，恢复播放、切换视频或手动定位会取消未完成的操作。片头和片尾停止在当前视频内。
+- 专项测试命令为 `node scripts/smoke-file-open.js --videos-only`。测试片段 `apps/electron/test/fixtures/steps.mp4` 是合成的无声灰阶视频。每 200 毫秒依次出现四种亮度，对应 60 Hz 时间基准上的第 0、2、3、10 帧。测试核对实际像素和保存的 PNG，还检查多窗口的独立播放、开关同步与最小化状态。
+
 ## 验证方法
 
 1. 在项目根目录运行 `npm run sync:ui` 和 `npm test`，检查播放顺序、歌词、标签分段、文件写入保护、配置兼容性及三端资源一致性。

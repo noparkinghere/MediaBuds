@@ -6,24 +6,28 @@
     const pane = root.parentElement;
     const tools = window.createMediaTools(actions);
     video.crossOrigin = 'anonymous';
+    const frames = window.createVideoStepper(video, actions);
     actions.bindContextMenu(viewport, () => {
       const item = actions.currentItem();
       if (item?.kind !== 'video') return [];
       const frame = action => {
         const canvas = mediaTools.canvas(video.videoWidth, video.videoHeight);
-        canvas.getContext('2d').drawImage(video, 0, 0);
+        canvas.getContext('2d').drawImage(frames.image(), 0, 0);
         return tools.send(canvas, action);
       };
       const disabled = video.readyState < 2;
       return [
         { label: t('复制当前画面'), disabled, run: () => frame('copy') },
         { label: t('保存当前画面'), disabled, run: () => frame('save') },
+        { label: t('上一帧'), hint: 'Alt+←', group: true, disabled, run: () => frames.step(-1) },
+        { label: t('下一帧'), hint: 'Alt+→', disabled, run: () => frames.step(1) },
         mediaTools.jumpTo(video),
         { label: t('视频信息'), run: () => tools.details('视频信息', item, [
           ['分辨率', video.videoWidth + ' × ' + video.videoHeight],
           ['时长', mediaTools.formatTime(video.duration)],
           ['当前位置', mediaTools.formatTime(video.currentTime)]
         ]) },
+        ...actions.windowActions(item),
         ...tools.files(item)
       ];
     });
@@ -88,6 +92,7 @@
       } else pan = { x: 0, y: 0 };
       zoom = next;
       video.style.transform = zoom === 1 ? '' : `translate(${pan.x * 100}%, ${pan.y * 100}%) scale(${zoom})`;
+      if (frames.image() !== video) frames.image().style.transform = video.style.transform;
     }
     viewport.addEventListener('wheel', (event) => {
       if (!event.deltaY || !video.hasAttribute('src')) return;
@@ -160,14 +165,20 @@
     viewport.addEventListener('dblclick', actions.fullscreen);
 
     function keydown(event) {
-      if (event.ctrlKey || event.altKey || event.metaKey) return false;
+      if (event.ctrlKey || event.metaKey || event.isComposing) return false;
       const { code, key, repeat, shiftKey } = event;
+      if (event.altKey) {
+        if (shiftKey || (code !== 'ArrowLeft' && code !== 'ArrowRight')) return false;
+        if (!repeat) frames.step(code === 'ArrowLeft' ? -1 : 1);
+        return true;
+      }
       if (code === 'ArrowLeft' || code === 'ArrowRight') {
         const direction = code === 'ArrowLeft' ? -1 : 1;
         if (shiftKey) {
           if (!repeat) actions.adjacent(direction, true);
         } else if (!repeat || performance.now() - lastSeek >= 100) {
           lastSeek = performance.now();
+          frames.cancel();
           transport.shiftTime(direction * 5);
         }
         return true;
@@ -209,6 +220,7 @@
         }, { once: true, signal: preview.signal });
       },
       clear() {
+        frames.cancel();
         resumeAfterHelp = false;
         if (help.open) help.close();
         endDrag();

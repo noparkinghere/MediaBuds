@@ -20,7 +20,7 @@
 
 ## 配置正文
 
-解密并解压后最多 65,536 字节。正文包含 `appId`（`cn.allarge.mediabuds`）、`key`（`desktop.preferences`）、`schemaVersion`（2）、`supportedSchemaVersions`（`[1, 2]`）、`descriptions`（字段说明）和 `config`。应用补丁版本独立于配置版本。
+解密并解压后最多 65,536 字节。正文包含 `appId`（`cn.allarge.mediabuds`）、`key`（`desktop.preferences`）、`schemaVersion`（3）、`supportedSchemaVersions`（`[1, 2, 3]`）、`descriptions`（字段说明）和 `config`。应用补丁版本独立于配置版本。
 
 | config 字段 | 内容 |
 | --- | --- |
@@ -29,11 +29,12 @@
 | language | `zh-CN` 或 `en` |
 | features.video.rate | 0.5、0.75、1、1.25、1.5、2 或 3 |
 | features.video.remember | 是否自动记录播放器中的视频倍速变更 |
+| features.video.multiWindow | Windows 上是否允许新开独立视频窗口，布尔值，默认开启。移动端保留此值供再次导出 |
 | features.music.mode | `sequence` 顺序播放、`repeat` 列表循环、`one` 单曲循环、`shuffle` 随机播放 |
 | features.music.bands | 5 个 -12 到 12 的整数，按 60 Hz、250 Hz、1 kHz、4 kHz、14 kHz 顺序记录增益，单位为 dB |
 | features.defaultApps | 已选择的 Windows 扩展名数组，使用小写且不带点，不能重复。无 Windows 选择时为 null |
 
-0.2.18 导出的配置正文升级到第 2 版。外层加密封装仍使用第 1 版。导入第 1 版正文时沿用原有校验规则，并保留本机音乐偏好。旧版应用不能读取第 2 版正文。
+0.2.21 起导出的配置正文为第 3 版，外层加密封装仍为第 1 版。应用可导入第 1、2 和 3 版正文。导入前两版时保留本机视频多开选项，导入第 1 版时还保留本机音乐偏好。旧版应用不能读取第 3 版正文。
 
 校验通过后显示预览，用户确认后才写入偏好。导入的 Windows 格式选择先保存为待确认项，只有在「默认应用」中点击「应用更改」才会调用系统设置。移动端可保留这份选择供再次导出。null 不覆盖已有文件关联。
 

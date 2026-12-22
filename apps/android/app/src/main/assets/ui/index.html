@@ -79,6 +79,7 @@
           <div class="shortcut-list">
             <div><kbd>空格 / 左键单击</kbd>播放或暂停</div>
             <div><kbd>← / →</kbd>快退 / 快进 5 秒，可长按</div>
+            <div><kbd>Alt + ← / →</kbd>暂停并退一帧 / 进一帧</div>
             <div><kbd>Shift + ← / →</kbd>上一集 / 下一集</div>
             <div><kbd>↑ / ↓ 或滚轮</kbd>音量增减 10%</div>
             <div><kbd>M</kbd>静音或恢复声音</div>
@@ -238,6 +239,10 @@
       </section>
       <section id="playback" hidden>
         <h2>视频播放</h2>
+        <div class="preference-card" id="video-window-options" hidden>
+          <label class="remember-option"><input type="checkbox" id="video-multi-window" checked><span>允许视频多开</span></label>
+          <p>从资源管理器或「导入文件」打开多个视频时，每个视频在独立窗口播放。关闭后，后续打开的视频会复用当前窗口，已打开的窗口不受影响。</p>
+        </div>
         <div class="preference-card">
           <label for="video-rate">默认播放速度</label>
           <select id="video-rate"></select>
@@ -260,7 +265,7 @@
       </section>
       <section id="backup" hidden>
         <h2>配置迁移</h2>
-        <p>备份主题、语言、视频倍速、音乐播放模式、均衡器和默认应用选择。媒体库、播放列表和登录信息不包含在内。</p>
+        <p>备份主题、语言、视频倍速与多开选项、音乐播放模式、均衡器和默认应用选择。媒体库、播放列表和登录信息不包含在内。</p>
         <div class="preference-card">
           <label for="backup-method">加密方式</label>
           <select id="backup-method"><option value="password">密码</option><option value="key">密钥</option></select>
@@ -324,6 +329,7 @@
   <script src="photo-editor.js"></script>
   <script src="photo-tools.js"></script>
   <script src="media-transport.js"></script>
+  <script src="video-step.js"></script>
   <script src="video-view.js"></script>
   <script src="audio-view.js"></script>
   <script src="image-view.js"></script>
